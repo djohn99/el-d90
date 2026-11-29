@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.36] - 2026-11-29
+
+- Resource tables now fill the available workspace on wide monitors while keeping their usual padding on laptop screens.
+
 ## [0.5.35] - 2026-11-26
 
 - EL-D90 opens at the available size of the display under the pointer. Move the window between a laptop and an external monitor and it fits the destination work area.
