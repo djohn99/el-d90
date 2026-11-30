@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.37] - 2026-11-30
+
+- Overview cards and the Workloads table, Cluster, Helm Releases, and Helm Charts now fill the available workspace on wide monitors with the same padding as Pods.
+
 ## [0.5.36] - 2026-11-29
 
 - Resource tables now fill the available workspace on wide monitors while keeping their usual padding on laptop screens.
