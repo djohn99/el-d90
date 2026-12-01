@@ -4,6 +4,8 @@ Created and maintained by **[David John (@djohn99)](https://github.com/djohn99)*
 
 An independent, local Kubernetes desktop workspace for macOS and Windows. Open multiple cluster workspaces, select several namespaces, inspect resources, and work with YAML, logs and terminals in context.
 
+[Using EL-D90 as a Lens alternative for Amazon EKS](https://el-d90.github.io/guides/lens-alternative/) walks through AWS SSO, saved multi-namespace Pods views, and Deployment logs.
+
 ## Download and install
 
 [Download EL-D90 for Apple Silicon macOS or Windows x64](https://el-d90.github.io/). Both installers are public. The Mac build requires macOS 13 or later. See the [latest release notes and checksums](https://github.com/djohn99/el-d90/releases/latest) or [Windows installation instructions](#windows-x64).
