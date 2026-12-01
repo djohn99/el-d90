@@ -31,10 +31,10 @@ If the blocked-app message is missing, try opening el-d90 from Applications agai
 
 This grants an exception for el-d90; you do not need to disable Gatekeeper or other system protections. See [Apple’s instructions for opening a blocked app](https://support.apple.com/guide/mac-help/mh40617/mac).
 
-To verify the download, save the [SHA-256 checksum file](https://github.com/djohn99/el-d90/releases/download/v0.5.28/el-d90-0.5.28-mac-arm64.dmg.sha256) beside the DMG and run this command in that directory:
+To verify the download, save the matching DMG checksum from the [release assets](https://github.com/djohn99/el-d90/releases) beside your DMG. In that directory, replace VERSION with the version you downloaded and run:
 
 ```sh
-shasum -a 256 -c el-d90-0.5.28-mac-arm64.dmg.sha256
+shasum -a 256 -c el-d90-VERSION-mac-arm64.dmg.sha256
 ```
 
 ## Screenshots
@@ -273,6 +273,6 @@ The workflow uses GitHub’s temporary `GITHUB_TOKEN`; no personal access token 
 
 ## Windows x64
 
-Download the [Windows x64 portable ZIP](https://github.com/djohn99/el-d90/releases/download/v0.5.28/el-d90-0.5.28-windows-x64.zip) without signing in. Extract the **entire ZIP** into a folder you own, then open **el-d90.exe**. Requires Windows 10 1809+ or Windows 11 on Intel/AMD x64.
+Download the Windows x64 portable ZIP using **Download for Windows** on the [official homepage](https://el-d90.github.io/) without signing in. Extract the **entire ZIP** into a folder you own, then open **el-d90.exe**. Requires Windows 10 1809+ or Windows 11 on Intel/AMD x64.
 
 Install kubectl.exe, AWS CLI v2 and Helm as needed on PATH; restart el-d90 afterward. The app is not Authenticode signed, so managed PCs may require administrator approval. See [Windows installation and validation](docs/windows-build.md).

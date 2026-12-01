@@ -9,7 +9,7 @@ ${highlights}## What you can do with EL-D90
 
 Connect through kubeconfig or AWS SSO for EKS. Select multiple namespaces, save a filtered Pods view, and return to its sort order after inspecting a Deployment. Follow pod logs and change the history depth from 300 to 10,000 lines per container in the same tab. For Helm releases, preview chart changes and inspect revision history before a rollback.
 
-[Product overview and platform comparison](https://el-d90.github.io/#features) · [Screenshots and feature guide](https://github.com/djohn99/el-d90#screenshots)
+[Download EL-D90](https://el-d90.github.io/) · [Screenshots and feature guide](https://github.com/djohn99/el-d90#screenshots)
 
 ## Install on Apple Silicon
 
