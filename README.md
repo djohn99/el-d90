@@ -6,15 +6,7 @@ An independent, local Kubernetes desktop workspace for macOS and Windows. Open m
 
 ## Download and install
 
-**[⬇ Download the latest release for Apple Silicon](https://github.com/djohn99/el-d90/releases/latest)**
-
-[Direct DMG download for 0.5.28](https://github.com/djohn99/el-d90/releases/download/v0.5.28/el-d90-0.5.28-mac-arm64.dmg)
-
-[Direct Windows x64 ZIP download](https://github.com/djohn99/el-d90/releases/download/v0.5.28/el-d90-0.5.28-windows-x64.zip) · [Windows installation](#windows-x64)
-
-Both downloads are public and require no GitHub sign-in.
-
-Requires **macOS 13 or later** on an **Apple Silicon Mac**. [Release notes](https://github.com/djohn99/el-d90/releases/tag/v0.5.28) · [All releases](https://github.com/djohn99/el-d90/releases)
+[Download EL-D90 for Apple Silicon macOS or Windows x64](https://el-d90.github.io/). Both installers are public. The Mac build requires macOS 13 or later. See the [latest release notes and checksums](https://github.com/djohn99/el-d90/releases/latest) or [Windows installation instructions](#windows-x64).
 
 1. Download the DMG using the link above.
 2. Open the DMG and drag **el-d90** onto the **Applications** shortcut.
@@ -57,7 +49,7 @@ Deployment inspection with combined replica logs:
 
 *Captured from el-d90 0.5.1 in disconnected demo mode using sample data. No real cluster details or credentials are shown.*
 
-## New in 0.5.28
+## EKS region selection
 
 **0.5.28** adds a searchable EKS region picker with region codes and locations, while keeping saved profile defaults and manual entry. See the [complete release notes](docs/releases/0.5.28.md).
 
