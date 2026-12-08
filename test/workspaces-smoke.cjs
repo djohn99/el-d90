@@ -151,7 +151,13 @@ async function text(page, selector, value) { await page.locator(selector).filter
     const restartCalls=calls().slice(restartOffset);
     assert.equal(restartCalls.some(c=>c.context==='fixture-a'&&['get','api-resources'].includes(c.args[0])),false,'Startup must not block on loading inactive cluster tabs');
     assert.equal(restartCalls.some(c=>c.args[0]==='get'&&['nodes','events'].includes(c.args[1])),false,'Restoring Deployments must not fetch an unused Overview');
-    assert.equal(restartCalls.filter(c=>c.context==='fixture-b'&&c.args[0]==='get'&&c.args[1]==='deployments').length,2,'Concurrent table/metrics requests share one Deployment list per namespace');
+    // Watch bootstrap and streaming are independent of the table/metrics list.
+    const kube = require('../src/kube.cjs');
+    for (const namespace of ['ops', 'team']) {
+      const args = ['get', 'deployments', ...kube.scope({ context: 'fixture-b', namespace }, 'deployments'), '-o', 'json'];
+      assert.equal(restartCalls.filter(call => JSON.stringify(call.args) === JSON.stringify(args)).length, 1,
+        'Concurrent table/metrics requests share the Deployment list for ' + namespace);
+    }
     await tab(page,'fixture-a');await page.waitForFunction(()=>state.initialized&&!state.loading&&state.context==='fixture-a');assert.match(await page.locator('#page-title').textContent(),/Pods/);
     await page.evaluate(async()=>{const host=document.createElement('div');document.body.append(host);const calls=[],source={namespace:'monitoring',name:'prometheus',port:9090},invoke=async(channel,input)=>{if(channel==='history:sources'){calls.push(input.context);return[source];}const end=Math.floor(Date.now()/1000);return{metric:'cpu',unit:'cores',start:end-3600,end,step:15,series:[{name:'Usage',values:[[end,1]]}],errors:[]};};const render=context=>window.elD90History.render(host,{context,target:{resource:'pods',namespace:'team',name:'pod'},settings:{source},invoke});window.elD90History.clearSources();await render('perf-a');await render('perf-a');await render('perf-b');if(JSON.stringify(calls)!==JSON.stringify(['perf-a','perf-b']))throw Error('Prometheus discovery was repeated or leaked across contexts');window.elD90History.clearSources();await render('perf-a');if(calls.length!==3)throw Error('Explicit source cache reset failed');host.remove();window.elD90History.clearSources();});
     console.log('PASS: one saved-view startup load, deferred inactive workspaces, duplicate-list coalescing and context-scoped Prometheus discovery reuse/reset');
