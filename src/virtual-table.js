@@ -2,7 +2,7 @@ window.elD90VirtualTable={states:new WeakMap(),mount(container,options){
  const previous=this.states.get(container),key=container.dataset.pageFilter||options.tableOptions.storageKey;
  const saved=previous?.key===key?previous:{key,page:0,size:50};this.states.set(container,saved);
  const sortState=window.elD90Productivity.tableSort(container,options.tableOptions.storageKey);
- const entries=options.items.map((item,index)=>({item,index}));let enhanced;
+ const entries=options.items.map((item,index)=>({get item(){return options.items[index];},index}));let enhanced;
  container.innerHTML=(options.help||'')+'<div class="resource-pages"><button class="button secondary page-previous" aria-label="Previous page">Previous</button><span class="virtual-table-status" role="status"></span><button class="button secondary page-next" aria-label="Next page">Next</button><div class="resource-page-options"><label>Rows per page <select aria-label="Rows per page"><option>50</option><option>100</option><option>250</option></select></label></div></div><div class="virtual-table-scroll" tabindex="0" aria-label="Scrollable resource table"><table class="'+(options.className||'')+'"><thead><tr>'+options.headers.join('')+'</tr></thead><tbody></tbody></table></div>';
  const viewport=container.querySelector('.virtual-table-scroll'),body=container.querySelector('tbody'),status=container.querySelector('.virtual-table-status'),previousButton=container.querySelector('.page-previous'),nextButton=container.querySelector('.page-next'),size=container.querySelector('[aria-label="Rows per page"]');size.value=String(saved.size);
  function sort(){

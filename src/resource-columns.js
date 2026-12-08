@@ -21,7 +21,14 @@
      return expression;
    }
  }
- const workload=[f('Desired','spec.replicas'),f('Ready','status.readyReplicas'),f('Available','status.availableReplicas'),f('Updated','status.updatedReplicas'),imgs,sel];
+ const workload=[
+   field('status.readyReplicas','Ready',r=>r.status?.readyReplicas ?? 0),
+   field('spec.replicas','Desired',r=>r.spec?.replicas ?? 1),
+   field('status.updatedReplicas','Updated',r=>r.status?.updatedReplicas ?? 0),
+   field('status.availableReplicas','Available',r=>r.status?.availableReplicas ?? 0),
+   field('conditions','Conditions',r=>join(r.status?.conditions,c=>c.status==='True'?c.type:c.type+'='+c.status)),
+   imgs,sel
+ ];
  const profiles={
  ...Object.fromEntries(extraResources.map(r=>[r.key,r.fields.map(([label,path])=>f(label,path))])),
  deployments:[field('cpuUsage','CPU Usage',r=>r._elD90Usage?.cpu==null?'Unavailable':r._elD90Usage.cpu.toFixed(3)+' cores'),field('memoryUsage','Memory Usage',r=>r._elD90Usage?.memory==null?'Unavailable':(r._elD90Usage.memory/1024**2).toFixed(1)+' MiB'),field('sampleCoverage','Metrics Coverage',r=>r._elD90Usage?.pods==null?'Unavailable':r._elD90Usage.memorySamples+'/'+r._elD90Usage.pods+' Pods'),...workload,f('Strategy','spec.strategy.type',false)],statefulsets:[f('Desired','spec.replicas'),f('Ready','status.readyReplicas'),f('Current','status.currentReplicas'),f('Updated','status.updatedReplicas'),f('Service','spec.serviceName'),f('Update Strategy','spec.updateStrategy.type',false),imgs,sel],daemonsets:[f('Desired','status.desiredNumberScheduled'),f('Ready','status.numberReady'),f('Available','status.numberAvailable'),f('Updated','status.updatedNumberScheduled'),f('Misscheduled','status.numberMisscheduled',false),imgs,sel],replicasets:[f('Desired','spec.replicas'),f('Current','status.replicas'),f('Ready','status.readyReplicas'),f('Available','status.availableReplicas'),imgs,sel],replicationcontrollers:[f('Desired','spec.replicas'),f('Current','status.replicas'),f('Ready','status.readyReplicas'),imgs,sel],
@@ -52,8 +59,7 @@
    fields.forEach((field, index) => {
      if (field.key === 'age') comparators[index] = age;
      if (field.key === 'status') {
-       const statuses = items.map(item => health(item).label);
-       comparators[index] = (a, b, direction) => statuses[a].localeCompare(statuses[b]) * direction || age(a, b, 1);
+       comparators[index] = (a, b, direction) => health(items[a]).label.localeCompare(health(items[b]).label) * direction || age(a, b, 1);
      }
      if (storage.includes(field.key)) {
        const quantities = items.map(item => quantity(field.read(item)));
@@ -64,6 +70,27 @@
  }
  function render(container,items,kind,opts){if(!items.length){container.innerHTML='<div class="empty">No resources in this view.</div>';return;}const fields=columns(kind,items),esc=opts.escape,extensionColumns=kind.split('.')[0]==='secrets'?[]:(opts.extraColumns||[]).slice(0,20).map(c=>field('extension:'+c.extensionId+':'+c.id,c.title,r=>opts.extensionField?.(r,c.path)??'—'));fields.splice(Math.max(1,fields.length-2),0,...extensionColumns);
  const menu=createRowActions(opts);
+ if (kind === 'deployments') {
+   container.updateDeploymentCells = next => {
+     if (next.length !== items.length || next.some((item,i) => !item.metadata.uid || item.metadata.uid !== items[i].metadata.uid)) return false;
+     for (const row of container.querySelectorAll('tbody tr[data-index]')) {
+       const item = next[Number(row.dataset.index)];
+       for (const cell of row.cells) {
+         const key = cell.dataset.resourceColumn;
+         if (key === 'actions') continue;
+         const column = fields.find(field => field.key === key);
+         if (!column) continue;
+         const raw = key === 'status' ? opts.health(item).label : column.read(item);
+         const title = String(raw ?? '—');
+         const value = key === 'age' ? opts.age(raw) : title;
+         if (cell.textContent !== value) cell.textContent = value;
+         if (cell.title !== title) cell.title = title;
+       }
+     }
+     next.forEach((item,i) => { items[i] = item; });
+     return true;
+   };
+ }
  const rowHTML=(r,i)=>`<tr role="button" tabindex="0" data-index="${i}" aria-label="Open ${esc(r.metadata.name)}">${fields.map(c=>{const value=c.key==='status'?opts.health(r).label:c.read(r),text=value===undefined||value===null?'—':String(value);const formatted=c.format?.(value)??text;const dataValue=c.format?` data-value="${esc(text)}"`:'';return `<td data-resource-column="${esc(c.key)}" title="${esc(formatted===text?text:formatted+' · '+text)}"${dataValue}>${c.key==='age'?esc(opts.age(value)):c.key==='actions'?(opts.onAction?menu.markup(r,i):'<span class="table-action">↗</span>'):esc(formatted)}</td>`;}).join('')}</tr>`;
  const headers=fields.map(c=>`<th data-resource-column="${esc(c.key)}">${esc(c.label)}</th>`),help=kind==='deployments'?'<p class="node-table-help">CPU and memory sum current samples from selector-matched, non-terminated Pods in each deployment namespace. Incomplete sample coverage shows Unavailable.</p>':'',tableOptions={rowComparators:resourceComparators(fields,items,opts.health),storageKey:'resource-v3:'+kind+(extensionColumns.length?':ext:'+extensionColumns.map(c=>c.key).join('|'):''),defaultVisible:fields.map(c=>c.visible),lockedColumns:opts.onAction?[0,fields.length-1]:[0],pickerLabel:'Choose '+kind+' columns',onExport:opts.onExport};
  if(items.length>50&&typeof window!=='undefined'&&window.elD90VirtualTable)return window.elD90VirtualTable.mount(container,{items,headers,help,row:rowHTML,values:r=>fields.map(c=>c.key==='age'?opts.age(c.read(r)):c.key==='status'?opts.health(r).label:c.read(r)??''),open:menu.open,enhance:menu.enhance,preserveOrder:opts.preserveOrder,tableOptions});

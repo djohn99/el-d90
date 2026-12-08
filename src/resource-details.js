@@ -14,6 +14,22 @@
     if (!workloadKinds.has(object.kind)) return null;
     return object.kind === 'Pod' ? object.spec || {} : object.kind === 'CronJob' ? object.spec?.jobTemplate?.spec?.template?.spec || {} : object.spec?.template?.spec || {};
   }
+  function deploymentRollout(spec, status, generation) {
+    if (spec.paused) return 'Paused';
+    if (!status.observedGeneration || status.observedGeneration < generation)
+      return 'Waiting for the Deployment controller';
+    const progress = status.conditions?.find(condition => condition.type === 'Progressing');
+    if (progress?.status === 'False')
+      return progress.message || progress.reason || 'Rollout stalled';
+    const desired = spec.replicas ?? 1;
+    const updated = status.updatedReplicas ?? 0;
+    if (updated < desired) return updated + ' of ' + desired + ' replicas updated';
+    const old = (status.replicas ?? 0) - updated;
+    if (old > 0) return 'Waiting for ' + old + ' old ' + (old === 1 ? 'replica' : 'replicas') + ' to terminate';
+    const available = status.availableReplicas ?? 0;
+    if (available < desired) return available + ' of ' + desired + ' replicas available';
+    return desired === 0 ? 'Scaled to zero' : 'Rollout complete';
+  }
   function model(object = {}, resource = '') {
     const metadata = object.metadata || {}, spec = object.spec || {}, status = object.status || {};
     const secret = object.kind === 'Secret' || resource.split('.')[0] === 'secrets';
@@ -36,6 +52,7 @@
       if (!seenReferences.has(id)) { seenReferences.add(id); result.references.push(ref); }
     }
     field('Name', metadata.name); field('Namespace', metadata.namespace);
+    if (object.kind === 'Deployment') field('Rollout', deploymentRollout(spec, status, metadata.generation));
     field('Kind', object.kind); field('API version', object.apiVersion);
     field('Created', metadata.creationTimestamp); field('UID', metadata.uid);
     field('Resource version', metadata.resourceVersion); field('Generation', metadata.generation);
@@ -148,5 +165,25 @@
     if (object.kind === 'Ingress') for (const backend of [spec.defaultBackend, ...(spec.rules || []).flatMap(rule => (rule.http?.paths || []).map(path => path.backend))].filter(Boolean)) if (backend.service?.name) reference({ kind: 'Service', name: backend.service.name, apiVersion: 'v1' }, metadata.namespace);
     return result;
   }
-  return { model };
+  function templateKey(template) {
+    if (!template) return null;
+    const copy = structuredClone(template);
+    if (copy.metadata?.labels) delete copy.metadata.labels['pod-template-hash'];
+    const normalize = value => Array.isArray(value) ? value.map(normalize)
+      : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, normalize(value[k])])) : value;
+    return JSON.stringify(normalize(copy));
+  }
+
+  function ownedReplicaSets(deployment, items) {
+    const {uid, namespace} = deployment.metadata;
+    if (!uid || !namespace) return [];
+    const template = templateKey(deployment.spec?.template);
+    return items.filter(rs => rs.metadata?.namespace === namespace &&
+      rs.metadata.ownerReferences?.some(ref => ref.controller === true && ref.kind === 'Deployment' && ref.uid === uid))
+      .map(rs => ({rs, revision:rs.metadata.annotations?.['deployment.kubernetes.io/revision'],
+        current:template !== null && template === templateKey(rs.spec?.template)}))
+      .sort((a,b) => Number(b.current) - Number(a.current) || Number(b.revision || 0) - Number(a.revision || 0)
+        || a.rs.metadata.name.localeCompare(b.rs.metadata.name));
+  }
+  return { model, ownedReplicaSets };
 });
