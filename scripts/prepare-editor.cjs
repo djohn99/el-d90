@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),esbuild=require('esbuild')
 const root=path.resolve(__dirname,'..'),destination=path.join(root,'assets/monaco');
 async function prepare(){
  const version=JSON.parse(fs.readFileSync(path.join(path.dirname(require.resolve('dompurify')),'../package.json'),'utf8')).version;
- if(version!=='3.4.17')throw Error('Unexpected DOMPurify version; review security baseline before rebuilding');
+ if(version!=='3.5.1')throw Error('Unexpected DOMPurify version; review security baseline before rebuilding');
  fs.rmSync(destination,{recursive:true,force:true});fs.mkdirSync(destination,{recursive:true});
  const purifier=path.join(path.dirname(require.resolve('dompurify')),'purify.es.mjs');
  let replaced=0;const plugin={name:'fixed-editor-sanitizer',setup(build){build.onResolve({filter:/dompurify\/dompurify\.js$/},()=>{replaced++;return{path:purifier};});}};

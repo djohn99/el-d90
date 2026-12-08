@@ -1,7 +1,7 @@
 {
   "name": "el-d90",
   "productName": "el-d90",
-  "version": "0.5.37",
+  "version": "0.5.38",
   "description": "Your local Kubernetes workspace",
   "author": "David John",
   "license": "MIT",
@@ -77,10 +77,10 @@
     "url": "https://github.com/djohn99/el-d90/issues"
   },
   "overrides": {
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "@electron/asar": {
-      "glob": "14.0.4",
-      "minimatch": "11.0.5"
+      "glob": "14.0.8",
+      "minimatch": "11.0.11"
     }
   }
 }

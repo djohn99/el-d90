@@ -243,7 +243,13 @@ async function refresh({background = false} = {}) {
       // Optional metrics never block resource first paint or navigation.
       if(!background&&!owner.demo&&kind==='pods')owner.podTableData={metrics:{},warnings:[]};
       if(!background&&!owner.demo&&kind==='nodes')owner.nodeTableData={metrics:{},podCounts:{},warnings:[]};
-      const extraRequest=owner.demo?null:kind==='pods'?loadPodTableData(owner,[]):kind==='nodes'?invoke('nodes:table-data',{context:owner.context}).then(value=>{if(owner.generation===generation)owner.nodeTableData=value;},e=>{if(owner.generation===generation)owner.nodeTableData={warnings:[e.message]};}):kind==='deployments'?invoke('deployments:metrics',{context:owner.context,namespaces:[...owner.namespaces]}).catch(e=>({deployments:{},warnings:[e.message]})):null;
+      const extraRequest=owner.demo?null:kind==='pods'?loadPodTableData(owner,[]):kind==='nodes'?invoke('nodes:table-data',{context:owner.context}).then(value=>{if(owner.generation===generation)owner.nodeTableData=value;},e=>{if(owner.generation===generation)owner.nodeTableData={warnings:[e.message]};}):kind==='deployments'?resultRequest.then(result=>{
+        if(state!==owner||generation!==owner.generation)return {deployments:{},warnings:[]};
+        const deploymentSelectors=(result.items||[]).map(({metadata,spec})=>({
+          metadata:{name:metadata.name,namespace:metadata.namespace},spec:{selector:spec?.selector}
+        }));
+        return invoke('deployments:metrics',{context:owner.context,namespaces:[...owner.namespaces],deploymentSelectors});
+      }).catch(e=>({deployments:{},warnings:[e.message]})):null;
       const result=await resultRequest;if(state!==owner||generation!==owner.generation)return;
       if (background) {
         if (result.warnings?.length) return;
@@ -1132,8 +1138,10 @@ function liveScopes() {
 function applyLiveResources(input, items) {
   if (input.resource === 'replicasets' && state.selectedKind === 'deployments')
     $('owned-replicasets')?.updateList(items);
-  if (state.selectedKind === input.resource && state.selected) {
-    if (items.some(item => item.metadata.uid === state.selected.metadata.uid)) {
+  const selected = state.selected?.metadata;
+  const coversSelection = !selected?.namespace || !input.namespaces.length || input.namespaces.includes('*') || input.namespaces.includes(selected.namespace);
+  if (state.selectedKind === input.resource && selected?.uid && coversSelection) {
+    if (items.some(item => item.metadata.uid === selected.uid)) {
       syncSelectedResource(state, input.resource, items);
     } else {
       const name = state.selected.metadata.name;
