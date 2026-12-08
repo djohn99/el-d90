@@ -1050,6 +1050,13 @@ function editorState(){return{context:state.context,resource:state.selectedKind,
 richEditor=window.elD90RichEditor.create({textarea:$('yaml-editor'),invoke,getState:editorState,monacoPath:'../assets/monaco/vs'});
 resourceForms=window.elD90ResourceForms.attach({textarea:$('yaml-editor'),invoke,getState:editorState});
 window.elD90TextFind.attach($('yaml-editor')).embed();
+const yamlToolsPanel = $('yaml-tools-panel');
+yamlToolsPanel.append(...$('detail-yaml').querySelectorAll('.editor-tools, .text-find-launch, .rich-editor-tools, .guided-resource-form'));
+$('yaml-tools-toggle').onclick = event => {
+  yamlToolsPanel.hidden = !yamlToolsPanel.hidden;
+  event.currentTarget.setAttribute('aria-expanded', String(!yamlToolsPanel.hidden));
+};
+
 async function openRelatedResource(owner,reference){
   if(state!==owner||reference.context&&reference.context!==owner.context)return;const expectedGeneration=owner.generation;
   try{const rows=owner.demo?window.demoWorkspace.list(reference.resource,'*').items:(await invoke('kube:list',{context:owner.context,namespace:reference.namespace || '*',resource:reference.resource})).items;if(state!==owner||owner.generation!==expectedGeneration)return;let object=rows.find(r=>r.metadata.name===reference.name&&(!reference.namespace||r.metadata.namespace===reference.namespace)&&(!reference.uid||r.metadata.uid===reference.uid));if(!object&&owner.demo)object={apiVersion:'v1',kind:reference.resourceKind || reference.resource,metadata:{name:reference.name,namespace:reference.namespace,labels:{demo:'generated'}},spec:{},status:{}};if(!object)throw new Error('The related resource no longer exists or is not visible to this context.');await openDetail(object,reference.resource);}catch(e){if(state===owner)error(e);}
