@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.38] - 2026-12-08
+
+- Resource lists, open details, and Overview update as the cluster changes. The indicator beside Refresh shows whether watches are live.
+- Follow Deployment rollouts in the same row, inspect old and new ReplicaSets, and dismiss rollout failures. Successful restarts clear automatically.
+- The YAML tab opens directly to the manifest. Find formatting, comparisons, diagnostics, and guided forms under Editor tools.
+
 ## [0.5.37] - 2026-11-30
 
 - Overview cards and the Workloads table, Cluster, Helm Releases, and Helm Charts now fill the available workspace on wide monitors with the same padding as Pods.
