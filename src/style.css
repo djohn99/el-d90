@@ -231,3 +231,11 @@ main:has(.compact-resource-content #resource-view:not(.hidden) #resource-table >
 }
 
 .crd-grid article > .resource-row-actions{float:right;margin-left:8px}
+
+#live-indicator { position: relative; font-size: .9em; }
+#live-indicator summary { cursor: pointer; white-space: nowrap; }
+#live-scopes { position: absolute; inset-inline-end: 0; top: 100%; z-index: 20; width: max-content; max-width: min(28rem, 85vw); max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: .8rem; background: var(--panel, #192125); color: var(--text); border: 1px solid var(--border); border-radius: .4rem; }
+
+#restart-progress:not(:empty) { position: fixed; bottom: 1rem; right: 1rem; z-index: 12; max-width: min(32rem, 90vw); }
+
+#restart-progress .notice { display: flex; align-items: center; gap: 1rem; }

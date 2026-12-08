@@ -78,3 +78,35 @@ test('resource models do not mutate their source or coerce nested objects into o
   const object = { ...base('Service'), spec: { type: 'ClusterIP', clusterIP: '10.96.0.1', ports: [{ port: 80, protocol: 'TCP' }], selector: { app: 'api' } } }, original = structuredClone(object);
   const result = details.model(object, 'services'); assert.equal(fields(result).Type, 'ClusterIP'); assert.equal(fields(result).Selector, 'app=api'); assert.deepEqual(object, original); assert.ok(!JSON.stringify(result).includes('[object Object]'));
 });
+
+test('Deployment rollout follows the current generation through replacement and availability', () => {
+  const deployment = {...base('Deployment'), spec:{replicas:2}};
+  deployment.metadata.generation = 3;
+  const rollout = status => fields(details.model({...deployment,status}, 'deployments')).Rollout;
+  const current = {observedGeneration:3, updatedReplicas:2};
+  assert.match(rollout({...current, observedGeneration:2}), /controller/);
+  assert.equal(rollout({...current, updatedReplicas:1}), '1 of 2 replicas updated');
+  assert.match(rollout({...current, replicas:3}), /1 old replica/);
+  assert.equal(rollout({...current, availableReplicas:1}), '1 of 2 replicas available');
+  assert.equal(rollout({...current, availableReplicas:2}), 'Rollout complete');
+  assert.equal(rollout({...current, conditions:[{type:'Progressing',status:'False',reason:'ProgressDeadlineExceeded'}]}), 'ProgressDeadlineExceeded');
+  deployment.spec.replicas = 0;
+  assert.equal(rollout({observedGeneration:3}), 'Scaled to zero');
+  deployment.spec.paused = true;
+  assert.equal(rollout(current), 'Paused');
+});
+
+test('owned ReplicaSets distinguish the current template after rollback and exclude unrelated controllers', () => {
+  const template = {metadata:{labels:{app:'api'}},spec:{containers:[{image:'api:1'}]}};
+  const dep = {...base('Deployment'),spec:{template}};
+  function child(name, image, revision) {
+    return {metadata:{name,namespace:'team',ownerReferences:[{controller:true,kind:'Deployment',uid:'uid-1'}],
+      annotations:{'deployment.kubernetes.io/revision':revision}},spec:{template:{
+        spec:{containers:[{image}]},metadata:{labels:{'pod-template-hash':name,app:'api'}}}}};
+  }
+  const old = child('old','api:2','2'), current = child('restored','api:1','3');
+  const other = child('other','api:1','4'); other.metadata.ownerReferences[0].uid = 'different';
+  const wrongNs = structuredClone(current); wrongNs.metadata.namespace = 'other';
+  assert.deepEqual(details.ownedReplicaSets(dep,[old,other,wrongNs,current]).map(x=>[x.rs.metadata.name,x.current]),
+    [['restored',true],['old',false]]);
+});

@@ -165,6 +165,10 @@ function renderTable(target, items, kind, max = Infinity, preserveOrder = false)
   if (kind === 'events' || kind.startsWith('events.')) return renderEventsTable(target, items, max, preserveOrder);
   return window.elD90Columns.render(container, rows, kind, options);
 }
+const overviewKinds = ['pods', 'deployments', 'nodes', 'events'];
+function overviewNamespaces(kind) {
+  return kind === 'nodes' ? [] : state.namespaces;
+}
 function renderOverview(results, preserveOrder = false) {
   const [pods, deployments, nodes, events] = results.map(r => r.status === 'fulfilled' ? r.value.items || [] : []);
   const good = pods.filter(p => health(p).ready).length, pending = pods.filter(p => !health(p).ready && health(p).tone === 'yellow').length, errors = pods.filter(p => health(p).tone === 'red').length;
@@ -212,7 +216,7 @@ async function refresh({background = false} = {}) {
   try {
     if (state.view === 'overview') {
       const podMetrics=state.demo?null:loadPodTableData(state,[]);
-      const results = await Promise.allSettled(['pods', 'deployments', 'nodes', 'events'].map(kind => list(kind, background)));
+      const results = await Promise.allSettled(overviewKinds.map(kind => list(kind, background)));
       if (generation !== state.generation) return;
       if (background) {
         if (results.some(result => result.status === 'rejected' || result.value.warnings?.length)) return;
@@ -223,7 +227,7 @@ async function refresh({background = false} = {}) {
         renderOverview(results, true);
         return;
       }
-      const overviewOwner=state;if(overviewOwner.demo)await loadPodTableData(overviewOwner,results[0].status==='fulfilled'?results[0].value.items||[]:[]);state.overviewResults=results;renderOverview(results);if(podMetrics)podMetrics.then(()=>{if(state===overviewOwner&&generation===overviewOwner.generation&&state.view==='overview')renderOverview(results);}).catch(()=>{});
+      const overviewOwner=state;if(overviewOwner.demo)await loadPodTableData(overviewOwner,results[0].status==='fulfilled'?results[0].value.items||[]:[]);state.overviewResults=results;renderOverview(results);if(podMetrics)podMetrics.then(()=>{if(state===overviewOwner&&generation===overviewOwner.generation&&state.view==='overview')renderOverview(state.overviewResults, true);}).catch(()=>{});
       const failures = results.map((r, i) => r.status === 'rejected' ? `${['Pods', 'Deployments', 'Nodes', 'Events'][i]}: ${r.reason.message}` : null).filter(Boolean);
       if (failures.length) notice(failures.join('\n')); else if (!state.demo) notice();
       connection(state.demo ? 'Demo · sample data' : failures.length === 4 ? 'Connection failed' : failures.length || state.namespaceError ? 'Connected · partial data' : 'Connected', failures.length < 4);
@@ -253,6 +257,7 @@ async function refresh({background = false} = {}) {
         if (JSON.stringify(updated) === JSON.stringify(owner.items) &&
             JSON.stringify(previousTableData) === JSON.stringify(tableData)) return;
         owner.items = updated;
+        syncSelectedResource(owner, kind, updated);
         owner.listPartial = false;
         filterTable({preserveScroll: true});
         return;
@@ -283,6 +288,7 @@ function filterTable({preserveScroll = false} = {}) {
   state.search=$('search').value;state.statusFilter=$('status-filter').value;state.labelFilter=$('label-filter').value;
   const query = $('search').value.trim().toLowerCase();const pageKey=JSON.stringify([state.context,activeResource(),query,state.statusFilter,state.labelFilter]),table=$('resource-table'),pager=window.elD90VirtualTable.states.get(table);if(table.dataset.pageFilter!==pageKey&&pager){pager.key=pageKey;pager.page=0;}table.dataset.pageFilter=pageKey;table.dataset.sortContext=workspaceKey(state.context);
   const eventView=activeResource()==='events'||activeResource()?.startsWith('events.');const items = state.items.filter(r => (eventView?window.elD90Events.matches(r,query):window.elD90WorkspaceModel.filtered(r,{query,status:$('status-filter')?.value||'',labels:$('label-filter')?.value||''})));
+  if (preserveScroll && activeResource() === 'deployments' && table.querySelector('th[data-resource-column="status.updatedReplicas"]') && table.updateDeploymentCells?.(items)) return;
   $('resource-count').textContent = `${items.length} resource${items.length === 1 ? '' : 's'}${state.listPartial?' loaded · loading…':''}`; renderTable('resource-table', items, activeResource(), Infinity, preserveScroll);
   if (focusedSort !== null) table.querySelector('thead tr')?.cells[focusedSort]?.querySelector('button')?.focus({preventScroll: true});
   if (preserveScroll) scrollTargets().forEach((el, index) => el?.scrollTo(...scroll[index]));
@@ -340,10 +346,50 @@ async function stageSecretKey(owner,object,edit,epoch){
   const draft=await invoke('resource-data:write',{text,identity,fields:parsed.fields});if(current())stageDataYaml(owner,object,epoch,{original:text,text:draft.text});
 }
 
+function attachOwnedReplicaSets(deployment) {
+  const owner = state;
+  const host = document.createElement('section');
+  host.id = 'owned-replicasets';
+  host.innerHTML = '<h3>Owned ReplicaSets</h3><div>Loading…</div>';
+  $('detail-summary').append(host);
+  const content = host.lastElementChild;
+  let receivedLive = false;
+  function current() {
+    return state === owner && host.isConnected && owner.selected?.metadata.uid === deployment.metadata.uid;
+  }
+  function paint(items) {
+    if (!current()) return;
+    const rows = window.elD90ResourceDetails.ownedReplicaSets(owner.selected, items);
+    content.replaceChildren();
+    if (!rows.length) content.textContent = 'No owned ReplicaSets found.';
+    for (const {rs, revision, current} of rows) {
+      const row = document.createElement('div');
+      const button = document.createElement('button');
+      button.className = 'button secondary';
+      button.textContent = rs.metadata.name;
+      button.onclick = () => openDetail(rs, 'replicasets').catch(error);
+      const label = current ? 'Current template' : 'Previous template';
+      row.append(button, document.createTextNode(' · ' + label + (revision ? ' · Revision ' + revision : '') +
+        ' · ' + (rs.status?.readyReplicas ?? 0) + '/' + (rs.spec?.replicas ?? 1) + ' ready'));
+      content.append(row);
+    }
+  }
+  host.updateList = items => { receivedLive = true; paint(items); };
+  const ns = deployment.metadata.namespace;
+  const request = owner.demo ? Promise.resolve(window.demoWorkspace.list('replicasets', ns))
+    : invoke('kube:list', {resource:'replicasets', context:owner.context, namespaces:[ns]});
+  request.then(result => {
+    if (!current() || receivedLive) return;
+    if (result.warnings?.length) content.textContent = result.warnings.join('\n');
+    else paint(result.items);
+  }).catch(e => { if (current() && !receivedLive) content.textContent = e.message; });
+}
+
 async function openDetail(object, kind, restoring = false) {
   if (!restoring) await closeDrawer(); state.originalYaml='';editorTools?.clear();state.isCreating=false; hidden('create-controls',true);state.selected = structuredClone(object); state.selectedKind = kind;
   $('detail-kind').textContent = object.kind; $('detail-name').textContent = object.metadata.name; $('detail-scope').textContent = `${state.context} / ${object.metadata.namespace || 'cluster scoped'}`;
   $('detail-summary').replaceChildren();paintResourceSummary(object,kind);
+  if (kind === 'deployments') attachOwnedReplicaSets(object);
   const containers=window.elD90WorkloadHistory.containers(object);
   for (const id of ['log-container', 'terminal-container']) $(id).innerHTML = (id==='log-container' && kind==='deployments'?'<option value="*">All containers</option>':'')+containers.map(c => `<option value="${escape(c.name)}">${escape(c.name)}</option>`).join('');
   document.querySelector('[data-tab="metrics"]').classList.toggle('hidden',!window.elD90WorkloadHistory.resources.includes(kind));
@@ -658,8 +704,7 @@ function addResourceActions(object, kind) {
     const recommendations=object.status?.recommendation?.containerRecommendations||[];
     $('detail-summary').insertAdjacentHTML('beforeend','<h3>Vertical autoscaling</h3><dl><dt>Scale target</dt><dd>'+escape((object.spec?.targetRef?.kind||'')+'/'+(object.spec?.targetRef?.name||'—'))+'</dd><dt>Update mode</dt><dd>'+escape(object.spec?.updatePolicy?.updateMode||'Not specified')+'</dd></dl><h3>Container recommendations</h3>'+recommendations.map(c=>'<h4>'+escape(c.containerName)+'</h4><dl>'+['target','lowerBound','upperBound','uncappedTarget'].filter(key=>c[key]).map(key=>'<dt>'+escape(key)+'</dt><dd>'+escape(Object.entries(c[key]).map(([k,v])=>k+': '+v).join(', '))+'</dd>').join('')+'</dl>').join('')+(!recommendations.length?'<p>No recommendations reported by the VPA controller yet.</p>':''));
   }
-  const conditionRows = (object.status?.conditions || []).map(c => `<tr><td>${escape(c.type)}</td><td>${escape(c.status)}</td><td>${escape(c.reason || '')}</td><td>${escape(c.message || '')}</td></tr>`).join('');
-  if (conditionRows) $('detail-summary').insertAdjacentHTML('beforeend', `<h3>Conditions</h3><div class="panel table-panel"><table><thead><tr><th>Type</th><th>Status</th><th>Reason</th><th>Message</th></tr></thead><tbody>${conditionRows}</tbody></table></div>`);
+  paintConditions(object);
   if (['deployments', 'statefulsets', 'daemonsets', 'replicasets', 'replicationcontrollers'].includes(kind)) {
     const scale = kind !== 'daemonsets' ? `<label>Replicas<input id="scale-replicas" type="number" min="0" max="10000" value="${Number(object.spec?.replicas ?? 1)}" aria-label="Desired replicas"></label><button id="scale-resource" class="button secondary">Scale workload</button>` : '';
     $('detail-summary').insertAdjacentHTML('beforeend', `<h3>Workload actions</h3><div class="workload-actions">${scale}${['deployments', 'statefulsets', 'daemonsets'].includes(kind) ? '<button id="restart-resource" class="button secondary">Restart rollout</button>' : ''}</div><pre id="action-result" role="status"></pre>`);
@@ -667,6 +712,67 @@ function addResourceActions(object, kind) {
     if ($('restart-resource')) $('restart-resource').onclick = () => workloadAction('restart');
   }
 }
+function paintRestartProgress() {
+  const panel = $('restart-progress');
+  panel.replaceChildren();
+  for (const [key, entry] of state.restartProgress || []) {
+    if (!entry.failed) continue;
+    const row = document.createElement('div');
+    row.className = 'notice';
+    const message = document.createElement('span');
+    message.setAttribute('role', 'alert');
+    message.textContent = key + ' · ' + entry.message;
+    const close = document.createElement('button');
+    close.className = 'text-button';
+    close.textContent = 'Dismiss';
+    close.onclick = () => {
+      state.restartProgress.delete(key);
+      paintRestartProgress();
+    };
+    row.append(message, close);
+    panel.append(row);
+  }
+}
+
+async function followDeploymentRestart(owner, target) {
+  const entries = owner.restartProgress ??= new Map();
+  const key = target.namespace + '/' + target.name;
+  const entry = {message: 'Restart requested. Waiting for rollout status…'};
+  entries.set(key, entry);
+  const current = () => entries.get(key) === entry && owner.context === target.context &&
+    clusterWorkspaces.get(workspaceKey(target.context, false)) === owner;
+  const show = () => {
+    if (state !== owner) return;
+    paintRestartProgress();
+    if (owner.selectedKind === 'deployments' && owner.selected?.metadata?.name === target.name &&
+        owner.selected.metadata.namespace === target.namespace && $('action-result'))
+      $('action-result').textContent = entry.message;
+  };
+  show();
+  while (current()) {
+    try {
+      const status = await invoke('resource:rollout-status', target);
+      if (!current()) return;
+      entry.message = status.trim();
+      if (!entry.message.startsWith('Waiting for ')) {
+        entries.delete(key);
+        entry.message = '';
+        show();
+        return;
+      }
+      show();
+    } catch (e) {
+      if (current()) {
+        entry.failed = true;
+        entry.message = e.message;
+        show();
+      }
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+}
+
 async function workloadAction(action) {
   const owner=state;
   if (owner.demo) { $('action-result').textContent = 'Demo mode: no workload changes are sent to a cluster.'; return; }
@@ -676,15 +782,26 @@ async function workloadAction(action) {
     $('action-result').textContent='Waiting for confirmation…';
     const result=await invoke('kube:action',request);
     if(state===owner&&generation===owner.detailGeneration)$('action-result').textContent=result.cancelled?'Action cancelled.':result.output;
+    if (!result.cancelled && action === 'restart' && request.resource === 'deployments') {
+      void followDeploymentRestart(owner, request);
+      return;
+    }
     if(!result.cancelled&&state===owner)await refresh();
   }catch(e){if(state===owner&&generation===owner.detailGeneration)$('action-result').textContent=e.message;}
   finally{owner.workloadPending=false;}
 }
+function paintConditions(object) {
+  $('resource-conditions')?.remove();
+  const conditionRows = (object.status?.conditions || []).map(c => `<tr><td>${escape(c.type)}</td><td>${escape(c.status)}</td><td>${escape(c.reason || '')}</td><td>${escape(c.message || '')}</td></tr>`).join('');
+  if (conditionRows) $('detail-summary').insertAdjacentHTML('beforeend', `<section id="resource-conditions"><h3>Conditions</h3><div class="panel table-panel"><table><thead><tr><th>Type</th><th>Status</th><th>Reason</th><th>Message</th></tr></thead><tbody>${conditionRows}</tbody></table></div></section>`);
+}
 function syncSelectedResource(owner,kind,items){
  const selected=owner.selected;if(!selected?.metadata?.uid||owner.selectedKind!==kind)return;
  const fresh=items.find(item=>item.metadata?.uid===selected.metadata.uid&&item.metadata?.namespace===selected.metadata.namespace);
- if(!fresh)return;owner.selected=structuredClone(fresh);
+ if(!fresh || (fresh.metadata.resourceVersion && fresh.metadata.resourceVersion === selected.metadata.resourceVersion))return;owner.selected=structuredClone(fresh);
  if(state!==owner)return;
+ paintConditions(fresh);
+ if(fresh.kind==='Event'){const fields=window.elD90Events.normalize(fresh);const summary=$('detail-summary').querySelector('dl');if(summary)summary.innerHTML=Object.entries(fields).map(([key,value])=>'<dt>'+escape(key)+'</dt><dd class="event-message">'+escape(value)+'</dd>').join('');}
  const status=$('detail-summary').querySelector('[data-summary-field="status"]');if(status)status.textContent=health(fresh).label;
  if($('resource-summary-core'))paintResourceSummary(fresh,kind);window.elD90ResourceData.update?.(fresh);
  const replicas=$('scale-replicas');if(replicas&&!owner.workloadPending&&document.activeElement!==replicas)replicas.value=String(fresh.spec?.replicas??1);
@@ -735,7 +852,7 @@ function renderNamespaceOptions() {
   if($('namespace-clear'))$('namespace-clear').onclick=()=>setNamespaceSelection([]).catch(error);
   updatePageHeading();
 }
-function paintWorkspace() {window.elD90SecretValues.clear();window.elD90ResourceData.clear();
+function paintWorkspace() {paintRestartProgress();window.elD90SecretValues.clear();window.elD90ResourceData.clear();
   $('special-content').innerHTML='';$('detail-summary').innerHTML='';$('yaml-editor').value='';$('logs-output').textContent='';
   sessionUI?.setContext();$('context').value=state.context;$('breadcrumb-context').textContent=state.context || 'No cluster selected';renderClusterTabs();renderNamespaceOptions();
   $('page-title').innerHTML=`${escape(titles[state.view]||state.view)}<span class="heading-dot">.</span>`;
@@ -892,7 +1009,12 @@ async function resourceRowAction(kind, object, action) {
     }
     const channel = action === 'restart' ? 'kube:action' : 'resource:action';
     const result = await invoke(channel, {...target, action});
-    if (result.cancelled || state !== owner) return;
+    if (result.cancelled) return;
+    if (action === 'restart' && kind === 'deployments') {
+      void followDeploymentRestart(owner, target);
+      return;
+    }
+    if (state !== owner) return;
     await refresh();
     if (state === owner) notice(result.output, true);
   } catch (e) {
@@ -928,6 +1050,13 @@ function editorState(){return{context:state.context,resource:state.selectedKind,
 richEditor=window.elD90RichEditor.create({textarea:$('yaml-editor'),invoke,getState:editorState,monacoPath:'../assets/monaco/vs'});
 resourceForms=window.elD90ResourceForms.attach({textarea:$('yaml-editor'),invoke,getState:editorState});
 window.elD90TextFind.attach($('yaml-editor')).embed();
+const yamlToolsPanel = $('yaml-tools-panel');
+yamlToolsPanel.append(...$('detail-yaml').querySelectorAll('.editor-tools, .text-find-launch, .rich-editor-tools, .guided-resource-form'));
+$('yaml-tools-toggle').onclick = event => {
+  yamlToolsPanel.hidden = !yamlToolsPanel.hidden;
+  event.currentTarget.setAttribute('aria-expanded', String(!yamlToolsPanel.hidden));
+};
+
 async function openRelatedResource(owner,reference){
   if(state!==owner||reference.context&&reference.context!==owner.context)return;const expectedGeneration=owner.generation;
   try{const rows=owner.demo?window.demoWorkspace.list(reference.resource,'*').items:(await invoke('kube:list',{context:owner.context,namespace:reference.namespace || '*',resource:reference.resource})).items;if(state!==owner||owner.generation!==expectedGeneration)return;let object=rows.find(r=>r.metadata.name===reference.name&&(!reference.namespace||r.metadata.namespace===reference.namespace)&&(!reference.uid||r.metadata.uid===reference.uid));if(!object&&owner.demo)object={apiVersion:'v1',kind:reference.resourceKind || reference.resource,metadata:{name:reference.name,namespace:reference.namespace,labels:{demo:'generated'}},spec:{},status:{}};if(!object)throw new Error('The related resource no longer exists or is not visible to this context.');await openDetail(object,reference.resource);}catch(e){if(state===owner)error(e);}
@@ -977,6 +1106,85 @@ function refreshWouldInterrupt() {
   return document.hidden || Boolean(document.querySelector('dialog[open]')) ||
     Boolean(focused?.closest('.table-toolbar, .resource-filters, #resource-table, #overview-table') &&
       !focused.matches('.sort-column'));
+}
+
+function liveScopes() {
+  const scopes = new Map();
+  if (!state.context || !state.initialized || state.demo || document.hidden) return scopes;
+  const add = (resource, namespaces) => {
+    const input = {context:state.context, resource, namespaces};
+    scopes.set(JSON.stringify(input), input);
+  };
+  const listKind = !SPECIAL_VIEWS.includes(state.view) && state.view !== 'overview' && activeResource();
+  if (state.view === 'overview') {
+    for (const kind of overviewKinds) add(kind, overviewNamespaces(kind));
+  }
+  if (listKind) add(listKind, state.namespaces);
+  if (state.selectedKind === 'deployments' && state.selected?.metadata.namespace && listKind !== 'replicasets')
+    add('replicasets', [state.selected.metadata.namespace]);
+  if (state.selected?.metadata?.uid && state.selectedKind !== listKind && state.selectedKind !== 'helm') {
+    const namespace = state.selected.metadata.namespace;
+    add(state.selectedKind, namespace ? [namespace] : []);
+  }
+  return scopes;
+}
+
+function applyLiveResources(input, items) {
+  if (input.resource === 'replicasets' && state.selectedKind === 'deployments')
+    $('owned-replicasets')?.updateList(items);
+  if (state.selectedKind === input.resource && state.selected) {
+    if (items.some(item => item.metadata.uid === state.selected.metadata.uid)) {
+      syncSelectedResource(state, input.resource, items);
+    } else {
+      const name = state.selected.metadata.name;
+      void closeDrawer();
+      notice(name + ' is no longer present in this scope.', true);
+    }
+  }
+  if (state.view === 'overview') {
+    const index = overviewKinds.indexOf(input.resource);
+    const results = state.overviewResults;
+    if (index < 0 || !results || JSON.stringify(input.namespaces) !== JSON.stringify(overviewNamespaces(input.resource))) return;
+    const previous = results[index].value?.items || [];
+    const next = input.resource === 'pods' ? preserveRowOrder(previous, items) : items;
+    if (results[index].status === 'fulfilled' && JSON.stringify(previous) === JSON.stringify(next)) return;
+    results[index] = {status:'fulfilled', value:{items:next}};
+    renderOverview(results, true);
+    return;
+  }
+  if (activeResource() !== input.resource || SPECIAL_VIEWS.includes(state.view)) return;
+  const previous = new Map(state.items.map(item => [item.metadata.uid, item]));
+  const updated = preserveRowOrder(state.items, items).map(item => {
+    const metrics = previous.get(item.metadata.uid)?._elD90Usage;
+    return metrics ? {...item, _elD90Usage:metrics} : item;
+  });
+  if (JSON.stringify(updated) === JSON.stringify(state.items)) return;
+  state.items = updated;
+  filterTable({preserveScroll:true});
+}
+
+function paintLiveIndicator(lanes) {
+  const control = $('live-indicator');
+  hidden('live-indicator', !lanes.length);
+  if (!lanes.length) { control.open = false; return; }
+  const watching = lanes.filter(lane => lane.state === 'watching').length;
+  let label = 'Connecting';
+  if (watching === lanes.length) label = 'Live';
+  else if (watching) label = 'Partially live';
+  else if (lanes.every(lane => ['paused','stopped'].includes(lane.state))) label = 'Refresh only';
+  else if (lanes.some(lane => ['retrying','reconnecting'].includes(lane.state))) label = 'Reconnecting';
+  const detail = lanes.map(lane => {
+    const scope = lane.namespace === '*' ? 'All namespaces' : lane.namespace || 'Cluster';
+    return lane.resource + ' · ' + scope + ' · ' + lane.state + (lane.error ? ' — ' + lane.error : '');
+  }).join('\n');
+  if ($('live-label').textContent !== label) $('live-label').textContent = label;
+  if ($('live-scopes').textContent !== detail) $('live-scopes').textContent = detail;
+}
+if (window.eld90?.onWatch) {
+  const live = createResourceLive(window.eld90, liveScopes,
+    () => !state.loading && !document.hidden && !document.querySelector('dialog[open]'), applyLiveResources, paintLiveIndicator);
+  const timer = setInterval(live.reconcile, 400);
+  window.addEventListener('beforeunload', () => { clearInterval(timer); live.dispose(); }, {once:true});
 }
 
 const backgroundRefreshInterval = 15000;
