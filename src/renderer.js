@@ -1132,8 +1132,10 @@ function liveScopes() {
 function applyLiveResources(input, items) {
   if (input.resource === 'replicasets' && state.selectedKind === 'deployments')
     $('owned-replicasets')?.updateList(items);
-  if (state.selectedKind === input.resource && state.selected) {
-    if (items.some(item => item.metadata.uid === state.selected.metadata.uid)) {
+  const selected = state.selected?.metadata;
+  const coversSelection = !selected?.namespace || !input.namespaces.length || input.namespaces.includes('*') || input.namespaces.includes(selected.namespace);
+  if (state.selectedKind === input.resource && selected?.uid && coversSelection) {
+    if (items.some(item => item.metadata.uid === selected.uid)) {
       syncSelectedResource(state, input.resource, items);
     } else {
       const name = state.selected.metadata.name;
