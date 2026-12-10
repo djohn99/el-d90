@@ -19,6 +19,27 @@ window.elD90Sessions={create(options){
   for(const s of all.values()){const selected=s.context===current&&active.get(current)===s.id;s.host?.classList.toggle('hidden',!selected);if(selected)requestAnimationFrame(()=>s.fit?.fit());}
   const selected=all.get(active.get(current));q('aux-empty').classList.toggle('hidden',!!selected);q('aux-scope').textContent=selected?[selected.type==='logs'?'Logs':selected.transport==='local'?'Local shell':'Pod shell',selected.context,selected.namespace,selected.resource&&selected.name?selected.resource+'/'+selected.name:''].filter(Boolean).join(' · '):demo?'Demo mode: no shells or log connections are started.':'Start a terminal or open a log session. Sessions continue while this panel is hidden.';
  }
+ async function addContainerSelector(s){
+  const names=await options.podContainerNames(s);
+  if(all.get(s.id)!==s)return;
+  const label=document.createElement('label');
+  label.textContent='Container ';
+  const select=document.createElement('select');
+  select.setAttribute('aria-label','Container');
+  if(!s.container)select.add(new Option('Pod default',''));
+  for(const name of new Set([s.container,...names].filter(Boolean)))select.add(new Option(name,name));
+  select.value=s.container||'';
+  label.append(select);
+  s.logViewer.controls.prepend(label);
+  select.onchange=async()=>{
+   select.disabled=s.historySelect.disabled=true;
+   try{
+    await invoke('session:logs-reload',{id:s.id,container:select.value||null,tailLines:s.tailLines??300});
+   }catch(e){select.value=s.container||'';error(e);}
+   finally{select.disabled=s.historySelect.disabled=false;}
+  };
+  s.containerSelect=select;
+ }
  function addHistorySelector(s){
   const label=q('aux-log-lines').parentElement.cloneNode(true);
   const select=label.querySelector('select');
@@ -28,15 +49,16 @@ window.elD90Sessions={create(options){
   s.logViewer.controls.querySelector('.log-filter-status').before(label);
   select.onchange=async()=>{
     select.disabled=true;
+    if(s.containerSelect)s.containerSelect.disabled=true;
     try{await invoke('session:logs-reload',{id:s.id,tailLines:Number(select.value)});}
     catch(e){select.value=String(s.tailLines??300);error(e);}
-    finally{select.disabled=false;}
+    finally{select.disabled=false;if(s.containerSelect)s.containerSelect.disabled=false;}
   };
  }
- function createHost(s){s.host=document.createElement('div');s.host.className='aux-session hidden';s.host.dataset.session=s.id;q('aux-hosts').append(s.host);if(s.type==='logs'){s.pre=document.createElement('pre');s.pre.className='aux-log-output console';s.pre.tabIndex=0;s.pre.setAttribute('aria-label','Session logs');s.host.append(s.pre);s.logViewer=window.elD90LogViewer.attach(s.pre);addHistorySelector(s);}else{const terminal=new Terminal({allowProposedApi:true,cols:100,rows:16,fontFamily:'Menlo, monospace',fontSize:11,cursorBlink:true,scrollback:4000,theme:{background:'#101719',foreground:'#c4d6c9',cursor:'#c1edb7'},...window.elD90Settings.terminal()});s.term=terminal;terminal.open(s.host);s.find=window.elD90TextFind?.attachTerminal(terminal,s.host,()=>s.fit?.fit());s.fit=new FitAddon.FitAddon();terminal.loadAddon(s.fit);s.observer=new ResizeObserver(()=>{if(s.host.offsetWidth&&s.host.offsetHeight)s.fit.fit();});s.observer.observe(s.host);terminal.onData(data=>invoke('session:write',{id:s.id,data}).catch(error));terminal.onResize(size=>invoke('session:resize',{id:s.id,cols:Math.max(20,Math.min(400,size.cols)),rows:Math.max(5,Math.min(200,size.rows))}).catch(error));}}
+ function createHost(s){s.host=document.createElement('div');s.host.className='aux-session hidden';s.host.dataset.session=s.id;q('aux-hosts').append(s.host);if(s.type==='logs'){s.pre=document.createElement('pre');s.pre.className='aux-log-output console';s.pre.tabIndex=0;s.pre.setAttribute('aria-label','Session logs');s.host.append(s.pre);s.logViewer=window.elD90LogViewer.attach(s.pre);addHistorySelector(s);if(s.resource==='pods')addContainerSelector(s).catch(e=>{if(all.get(s.id)===s)error(e);});}else{const terminal=new Terminal({allowProposedApi:true,cols:100,rows:16,fontFamily:'Menlo, monospace',fontSize:11,cursorBlink:true,scrollback:4000,theme:{background:'#101719',foreground:'#c4d6c9',cursor:'#c1edb7'},...window.elD90Settings.terminal()});s.term=terminal;terminal.open(s.host);s.find=window.elD90TextFind?.attachTerminal(terminal,s.host,()=>s.fit?.fit());s.fit=new FitAddon.FitAddon();terminal.loadAddon(s.fit);s.observer=new ResizeObserver(()=>{if(s.host.offsetWidth&&s.host.offsetHeight)s.fit.fit();});s.observer.observe(s.host);terminal.onData(data=>invoke('session:write',{id:s.id,data}).catch(error));terminal.onResize(size=>invoke('session:resize',{id:s.id,cols:Math.max(20,Math.min(400,size.cols)),rows:Math.max(5,Math.min(200,size.rows))}).catch(error));}}
  function append(s,data){s.buffer=s.term?((s.buffer||'')+data).slice(-1048576):window.elD90LogModel.retain((s.buffer||'')+data);if(s.term)s.term.write(data);else if(s.pre){s.logViewer.setBuffer(s.buffer);}}
  async function adopt(id,focus=false){let s=all.get(id);if(s)return focus?select(id):undefined;s={id,pending:true,queue:[],seq:0};all.set(id,s);try{const snapshot=await invoke('session:snapshot',{id});Object.assign(s,snapshot,{buffer:'',pending:false});s.title=s.transport==='local'?'Terminal '+(1+[...all.values()].filter(x=>x!==s&&x.context===s.context&&x.transport==='local').length):s.name+' · '+s.namespace;createHost(s);append(s,snapshot.buffer||'');for(const event of s.queue)receive(event);s.queue=[];if(!active.has(s.context)||focus)active.set(s.context,id);if(focus&&s.context===current)show();paint();}catch(e){all.delete(id);await invoke('session:close',{id}).catch(()=>{});throw e;}}
- function receive(event){const s=all.get(event.id);if(!s)return;if(s.pending){s.queue.push(event);return;}if(event.seq<=s.seq)return;s.seq=event.seq;s.state=event.state;if(event.reset){s.buffer='';s.logViewer.reset();s.tailLines=event.tailLines;s.historySelect.value=String(event.tailLines);paint();}append(s,event.data);if(event.ended)paint();}
+ function receive(event){const s=all.get(event.id);if(!s)return;if(s.pending){s.queue.push(event);return;}if(event.seq<=s.seq)return;s.seq=event.seq;s.state=event.state;if(event.reset){s.buffer='';s.logViewer.reset();s.container=event.container;if(s.containerSelect)s.containerSelect.value=s.container||'';s.tailLines=event.tailLines;s.historySelect.value=String(event.tailLines);paint();}append(s,event.data);if(event.ended)paint();}
  options.subscribe(receive);
  async function openTerminal(input={},automatic=false){const captured=owner();if(captured.demo)throw Error('Demo mode: no shell is started');const request={context:captured.context,namespace:captured.namespaces?.length===1?captured.namespaces[0]:undefined,...input};if(!request.context)throw Error('Choose a cluster');q('aux-status').textContent='';const result=await invoke('session:terminal-start',request);await adopt(result.id,!automatic||(visible&&owner().context===captured.context));return result.id;}
  async function openLogs(input){if(owner().demo)throw Error('Demo mode: no log connection is started');q('aux-status').textContent='';const result=await invoke('session:logs-start',input);await adopt(result.id,true);return result.id;}

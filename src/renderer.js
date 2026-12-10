@@ -1252,7 +1252,17 @@ function renderEventsTable(target,items,max=Infinity,preserveOrder=false){
 }
 async function loadResourceEvents(){const owner=state,object=owner.selected,epoch=owner.detailGeneration;const container=$('detail-events');container.innerHTML='<p>Loading events for this resource…</p>';try{if(!object?.metadata?.uid)throw Error('This resource has no UID for event lookup');const result=owner.demo?{items:[]}:await invoke('resource:events',{context:owner.context,namespace:object.metadata.namespace||'*',uid:object.metadata.uid});if(state!==owner||epoch!==owner.detailGeneration)return;container.innerHTML='<p>Events for this exact resource UID. Related Pods and ReplicaSets have their own events.</p><button id="refresh-resource-events" class="button secondary">Refresh events</button><div id="resource-events-table"></div>';renderEventsTable('resource-events-table',result.items||[]);$('refresh-resource-events').onclick=loadResourceEvents;}catch(e){if(state===owner&&epoch===owner.detailGeneration)container.textContent='Events unavailable: '+e.message;}}
 
-sessionUI=window.elD90Sessions.create({invoke,subscribe:callback=>window.eld90.onSession(callback),context:()=>state});
+sessionUI=window.elD90Sessions.create({invoke,async podContainerNames({context,namespace,name}){
+ const matches = pod => pod?.kind === 'Pod' && pod.metadata.name === name && pod.metadata.namespace === namespace;
+ let pod;
+ if (state.context === context) pod = matches(state.selected) ? state.selected : state.items?.find(matches);
+ if (!pod) {
+   const result = await invoke('kube:list', {context,namespace,resource:'pods'});
+   pod = result.items?.find(matches);
+ }
+ if (!pod) throw Error('Pod unavailable for container selection');
+ return podLogContainers(pod).map(container => container.name);
+},subscribe:callback=>window.eld90.onSession(callback),context:()=>state});
 $('open-log-session').onclick=async()=>{try{const request={...detailInput(),container:$('log-container').value,tailLines:Number($('log-lines').value),previous:$('previous-logs').checked};await sessionUI.openLogs(request);await closeDrawer();sessionUI.show();}catch(e){error(e);}};
 $('open-terminal-session').onclick=async()=>{try{const request={...detailInput(),container:$('terminal-container').value,shell:$('terminal-shell').value};await sessionUI.openTerminal(request);await closeDrawer();sessionUI.show();}catch(e){error(e);}};
 
