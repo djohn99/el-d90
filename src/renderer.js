@@ -391,13 +391,24 @@ function attachOwnedReplicaSets(deployment) {
   }).catch(e => { if (current() && !receivedLive) content.textContent = e.message; });
 }
 
+function podLogContainers(pod) {
+  const spec = pod.spec || {};
+  return [...(spec.containers || []), ...(spec.initContainers || []), ...(spec.ephemeralContainers || [])];
+}
 async function openDetail(object, kind, restoring = false) {
   if (!restoring) await closeDrawer(); state.originalYaml='';editorTools?.clear();state.isCreating=false; hidden('create-controls',true);state.selected = structuredClone(object); state.selectedKind = kind;
   $('detail-kind').textContent = object.kind; $('detail-name').textContent = object.metadata.name; $('detail-scope').textContent = `${state.context} / ${object.metadata.namespace || 'cluster scoped'}`;
   $('detail-summary').replaceChildren();paintResourceSummary(object,kind);
   if (kind === 'deployments') attachOwnedReplicaSets(object);
   const containers=window.elD90WorkloadHistory.containers(object);
-  for (const id of ['log-container', 'terminal-container']) $(id).innerHTML = (id==='log-container' && kind==='deployments'?'<option value="*">All containers</option>':'')+containers.map(c => `<option value="${escape(c.name)}">${escape(c.name)}</option>`).join('');
+  const logContainers = kind === 'pods' ? podLogContainers(object) : containers;
+  const logPicker = $('log-container');
+  logPicker.replaceChildren(...logContainers.map(c => new Option(c.name, c.name)));
+  if (kind === 'deployments') logPicker.add(new Option('All containers', '*'), 0);
+  const preferred = object.metadata.annotations?.['kubectl.kubernetes.io/default-container'];
+  if (kind === 'deployments') logPicker.value = '*';
+  if (kind === 'pods' && logContainers.some(c => c.name === preferred)) logPicker.value = preferred;
+  $('terminal-container').replaceChildren(...containers.map(c => new Option(c.name, c.name)));
   document.querySelector('[data-tab="metrics"]').classList.toggle('hidden',!window.elD90WorkloadHistory.resources.includes(kind));
   document.querySelector('[data-tab="logs"]').disabled = !['pods','deployments'].includes(kind); document.querySelector('[data-tab="terminal"]').disabled = !['pods','nodes'].includes(kind);
   document.querySelector('[data-tab="forward"]').disabled = !['pods', 'services'].includes(kind);
@@ -1006,6 +1017,11 @@ async function resourceRowAction(kind, object, action) {
       const preferred = object.metadata.annotations?.['kubectl.kubernetes.io/default-container'];
       const container = containers.find(item => item.name === preferred)?.name || containers[0]?.name;
       if (action === 'logs') {
+        if (kind === 'pods' && podLogContainers(object).length > 1) {
+          await openDetail(object, kind);
+          if (state === owner && state.selected?.metadata.uid === object.metadata.uid) await tab('logs');
+          return;
+        }
         await sessionUI.openLogs({...target, container: kind === 'pods' ? container : kind === 'deployments' ? '*' : undefined});
       } else {
         await sessionUI.openTerminal({...target, container, attach: action === 'attach'});

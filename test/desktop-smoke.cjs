@@ -11,7 +11,7 @@ const record = path.join(temporary, 'calls.jsonl');
 let application;
 const errors = [];
 async function launch(demo = false, failure = '') {
-  application = await _electron.launch({ executablePath: process.env.EL_D90_APP_EXECUTABLE || require('electron'), args: [...(process.env.EL_D90_APP_EXECUTABLE ? [] : [root]), ...(demo ? ['--demo'] : [])], cwd: root, env: { ...process.env, ELECTRON_RUN_AS_NODE: '', EL_D90_USER_DATA: path.join(temporary, 'profile-'+require('node:crypto').randomUUID()), EL_D90_TEST_FAILURE: failure, EL_D90_KUBECTL: path.join(__dirname, 'mock-kubectl.cjs'), EL_D90_HELM: path.join(__dirname,'mock-helm.cjs'), EL_D90_TEST_RECORD: record } });
+  application = await _electron.launch({ executablePath: process.env.EL_D90_APP_EXECUTABLE || require('electron'), args: [...(process.env.EL_D90_APP_EXECUTABLE ? [] : [root]), ...(demo ? ['--demo'] : [])], cwd: root, env: { ...process.env, ELECTRON_RUN_AS_NODE: '', EL_D90_USER_DATA: path.join(temporary, 'profile-'+require('node:crypto').randomUUID()), EL_D90_TEST_FAILURE: failure, EL_D90_KUBECTL: path.join(__dirname, 'mock-kubectl.cjs'), EL_D90_HELM: path.join(__dirname,'mock-helm.cjs'), EL_D90_TEST_MULTI_CONTAINER: '1', EL_D90_TEST_RECORD: record } });
   const page = await application.firstWindow(); await page.setViewportSize({width:1460,height:940}); await page.waitForFunction(()=>document.querySelector('.version').textContent.includes('· v'));assert.equal(await page.locator('#demo-toggle').isVisible(),!process.env.EL_D90_APP_EXECUTABLE);if(process.env.EL_D90_APP_EXECUTABLE)assert.equal(await page.locator('#welcome-demo').isVisible(),false); page.on('pageerror', e => errors.push(e.message)); return page;
 }
 async function chooseNamespaces(page,names) {
@@ -68,6 +68,11 @@ function alive(pid) { try { process.kill(pid, 0); return true; } catch { return 
     await expectText(page, '#yaml-result', 'configured');
     await page.getByRole('button', { name: 'Logs', exact: true }).click();
     await expectText(page, '#logs-output', 'FIXTURE_LOG_CONNECTED');
+    assert.deepEqual(await page.locator('#log-container option').allTextContents(), ['web', 'setup', 'debugger']);
+    for (const name of ['setup', 'debugger']) {
+      await page.locator('#log-container').selectOption(name);
+      await waitFor(() => calls().some(({args}) => args.includes('logs') && args[args.indexOf('--container') + 1] === name));
+    }
     const logPid = calls().find(c => c.args.includes('logs')).pid;
     await page.getByRole('button', { name: 'Terminal', exact: true }).click();
     await page.waitForFunction(() => (state.terminalBuffer||'').includes('FIXTURE_SHELL_CONNECTED')).catch(async error=>{console.error('Terminal fixture state:',await page.evaluate(()=>({id:state.terminal,pending:state.terminalConnecting,buffer:state.terminalBuffer,kind:state.selectedKind,button:document.querySelector('#connect-terminal').textContent,lines:Array.from({length:5},(_,i)=>state.terminalInstance.buffer.active.getLine(i)?.translateToString())})));throw error;});
