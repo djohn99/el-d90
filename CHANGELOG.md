@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.41] - 2026-12-11
+
+- Switch between app, init, and ephemeral containers in the bottom Pod log tab. The selected container streams in the same tab and keeps your line count.
+
 ## [0.5.40] - 2026-12-11
 
 - New Pods and Nodes appear at the top of the default resource list as they are created, including during live updates to paginated lists. Explicit column sorts still take precedence.
