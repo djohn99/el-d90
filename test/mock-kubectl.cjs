@@ -12,6 +12,10 @@ if (args[0] === 'api-resources' && fail === 'discovery') { console.log('widgets 
 if (fail === 'denied-namespace' && args[args.indexOf('--namespace')+1] === 'blocked') {console.error('Forbidden: namespace blocked');process.exit(1);}
 const namespace = args.includes('--namespace') ? args[args.indexOf('--namespace') + 1] : 'team';
 const pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'fixture-pod', namespace, uid: 'test-only', creationTimestamp: new Date().toISOString(), labels: { app: 'fixture' } }, spec: { containers: [{ name: 'web', image: 'fixture:1' }], nodeName: 'fixture-node' }, status: { phase: 'Running', containerStatuses: [{ name: 'web', ready: true, restartCount: 0,state:{running:{startedAt:new Date().toISOString()}} }] } };
+if (process.env.EL_D90_TEST_MULTI_CONTAINER === '1') {
+  pod.spec.initContainers = [{ name: 'setup', image: 'fixture:1' }];
+  pod.spec.ephemeralContainers = [{ name: 'debugger', image: 'fixture:1' }];
+}
 if(args[0]==='config'&&args[1]==='current-context'){let context='fixture-a';try{context=JSON.parse(fs.readFileSync(process.env.KUBECONFIG.split(require('node:path').delimiter)[0],'utf8'))['current-context'];}catch{}console.log(context);}
 else if(args[0]==='config'&&args[1]==='use-context'&&process.env.EL_D90_CONTEXT){const file=process.env.KUBECONFIG.split(require('node:path').delimiter)[0];const config=JSON.parse(fs.readFileSync(file,'utf8'));config['current-context']=args[2];fs.writeFileSync(file,JSON.stringify(config));console.log('Switched local fixture context');}
 else if (args[0] === 'config') console.log(JSON.stringify({ 'current-context': 'fixture-a', contexts: [{ name: 'fixture-a', context: { cluster: 'fixture', namespace: 'team' } }, { name: 'fixture-b', context: { cluster: 'fixture-2', namespace: 'team' } }] }));
