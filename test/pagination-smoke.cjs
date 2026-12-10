@@ -189,4 +189,30 @@ assert.deepEqual(ordering.before, ['Open beta', 'Open alpha']);
 assert.deepEqual(ordering.after, ['Open beta', 'Open alpha', 'Open gamma']);
 assert.equal(ordering.sort, 'ascending');
 assert.deepEqual(ordering.pagedAfter, ordering.pagedBefore);
+const replacementOrder = await p.evaluate(() => {
+  const results = [];
+  for (const view of ['pods', 'nodes']) {
+    for (const count of [2, 55]) {
+      state.view = view;
+      const table = document.getElementById('resource-table');
+      state.pendingPodSort = null;
+      document.getElementById('search').value = '';
+      document.getElementById('status-filter').value = '';
+      document.getElementById('label-filter').value = '';
+      const resource = (name, creationTimestamp) => view === 'nodes' ? {
+        kind: 'Node', metadata: {name, creationTimestamp}, spec: {}, status: {}
+      } : ({
+        kind: 'Pod', metadata: {namespace: 'default', name, creationTimestamp},
+        spec: {containers: []}, status: {phase: 'Running'}
+      });
+      state.items = Array.from({length: count}, (_, i) => resource('older-' + i, '2026-01-01T00:00:00Z'));
+      filterTable();
+      state.items.push(resource('replacement', '2026-01-02T00:00:00Z'));
+      filterTable({preserveScroll: true});
+      results.push(table.querySelector('tbody tr').getAttribute('aria-label'));
+    }
+  }
+  return results;
+});
+assert.deepEqual(replacementOrder, Array(4).fill('Open replacement'));
 }finally{await app?.close();fs.rmSync(profile,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});
