@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.39] - 2026-12-10
+
+- Open Logs from a multi-container Pod to switch between app, init, and ephemeral containers. The picker starts with the Pod’s annotated default container when available.
+
 ## [0.5.38] - 2026-12-08
 
 - Resource lists, open details, and Overview update as the cluster changes. The indicator beside Refresh shows whether watches are live.
