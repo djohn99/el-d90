@@ -294,6 +294,10 @@ function filterTable({preserveScroll = false} = {}) {
   state.search=$('search').value;state.statusFilter=$('status-filter').value;state.labelFilter=$('label-filter').value;
   const query = $('search').value.trim().toLowerCase();const pageKey=JSON.stringify([state.context,activeResource(),query,state.statusFilter,state.labelFilter]),table=$('resource-table'),pager=window.elD90VirtualTable.states.get(table);if(table.dataset.pageFilter!==pageKey&&pager){pager.key=pageKey;pager.page=0;}table.dataset.pageFilter=pageKey;table.dataset.sortContext=workspaceKey(state.context);
   const eventView=activeResource()==='events'||activeResource()?.startsWith('events.');const items = state.items.filter(r => (eventView?window.elD90Events.matches(r,query):window.elD90WorkspaceModel.filtered(r,{query,status:$('status-filter')?.value||'',labels:$('label-filter')?.value||''})));
+  if (!eventView) {
+    const created = resource => Date.parse(resource.metadata?.creationTimestamp) || 0;
+    items.sort((a, b) => created(b) - created(a));
+  }
   if (preserveScroll && activeResource() === 'deployments' && table.querySelector('th[data-resource-column="status.updatedReplicas"]') && table.updateDeploymentCells?.(items)) return;
   $('resource-count').textContent = `${items.length} resource${items.length === 1 ? '' : 's'}${state.listPartial?' loaded · loading…':''}`; renderTable('resource-table', items, activeResource(), Infinity, preserveScroll);
   if (focusedSort !== null) table.querySelector('thead tr')?.cells[focusedSort]?.querySelector('button')?.focus({preventScroll: true});

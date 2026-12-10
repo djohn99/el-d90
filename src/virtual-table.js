@@ -14,7 +14,7 @@ window.elD90VirtualTable={states:new WeakMap(),mount(container,options){
    }
    const values=new Map(entries.map(e=>[e.index,options.values(e.item)[sortState.index]??'']));entries.sort((a,b)=>String(values.get(a.index)).localeCompare(String(values.get(b.index)),undefined,{numeric:true,sensitivity:'base'})*sortState.direction);}
  const itemKey = ({item}) => JSON.stringify([item.metadata.namespace, item.metadata.name]);
- if (options.preserveOrder && sortState.order && !options.tableOptions.rowComparators?.[sortState.index]) {
+ if (sortState.index !== null && options.preserveOrder && sortState.order && !options.tableOptions.rowComparators?.[sortState.index]) {
    const ranks = new Map(sortState.order.map((key, index) => [key, index]));
    entries.sort((a, b) => (ranks.get(itemKey(a)) ?? Infinity) - (ranks.get(itemKey(b)) ?? Infinity));
  } else sort();
