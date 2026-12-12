@@ -27,7 +27,8 @@ test('all replicas attach with source prefixes, explicit scope, and legitimate d
   await waitFor(()=>h.children.length===2);
   for(const child of h.children){assert.equal(child.args[0],'logs');assert.ok(child.args.includes('--prefix=true'));assert.ok(child.args.includes('--all-containers=true'));assert.ok(child.args.includes('--follow'));assert.equal(child.args[child.args.indexOf('--context')+1],'cluster-a');assert.equal(child.args[child.args.indexOf('--namespace')+1],'team');assert.equal(child.options.shell,false);}
   h.children[0].stdout.write('same message\nsame message\n');h.children[1].stdout.write('[pod/web-b/web] 2026-10-29T18:00:00Z hello\n');
-  assert.equal(h.text.join('').match(/same message/g).length,2);assert.match(h.text.join(''),/\[web-a\] same message/);assert.match(h.text.join(''),/\[web-b\].*web-b\/web/);
+  await waitFor(() => h.text.join('').includes('hello'));
+  assert.equal(h.text.join('').match(/same message/g).length,2);assert.match(h.text.join(''),/\[web-a\] same message/);assert.match(h.text.join(''),/\[pod\/web-b\/web\]/);
   const selectorRequest=h.reads.find(args=>args[1]==='pods');assert.equal(selectorRequest[selectorRequest.indexOf('--selector')+1],selectorFromDeployment(deployment));
  }finally{h.session.stop();}await waitFor(()=>h.ends.length===1);assert.equal(h.killed.length,2);
 });
@@ -70,6 +71,7 @@ test('reconnect resumes after the last timestamp and suppresses only replay over
   const line='[pod/web-a/web] 2026-10-29T18:00:00.123Z old line';h.children[0].stdout.write(line+'\n');h.children[0].emit('close',1);
   await waitFor(()=>h.children.length===2);assert.ok(h.children[1].args.includes('--since-time=2026-10-29T18:00:00.123Z'));assert.equal(h.children[1].args.some(arg => arg.startsWith('--tail=')),false);
   h.children[1].stdout.write(line+'\nnew repeated line\nnew repeated line\n');
+  await waitFor(() => h.text.join('').includes('new repeated line'));
   assert.equal(h.text.join('').match(/old line/g).length,1);assert.equal(h.text.join('').match(/new repeated line/g).length,2);
  }finally{h.session.stop();}
 });
@@ -83,4 +85,29 @@ test('CrashLoop and failed replica containers can expose their existing logs',as
  const crashing=pod('web-crash');crashing.status.containerStatuses[0].state={waiting:{reason:'CrashLoopBackOff'}};crashing.status.containerStatuses[0].lastState={terminated:{exitCode:1}};
  const failed=pod('web-failed','two','Failed');failed.status.containerStatuses[0].state={terminated:{exitCode:1}};
  const h=harness([crashing,failed]);try{await waitFor(()=>h.children.length===2);assert.equal(h.children.length,2);}finally{h.session.stop();}
+});
+
+test('both replicas keep streaming after a burst and remain filterable by container', async () => {
+  const { filter } = require('../src/log-model.js');
+  const h = harness([pod('web-a'), pod('web-b')]);
+  try {
+    await waitFor(() => h.children.length === 2);
+    const write = (index, value) => {
+      const child = h.children[index];
+      child.stdout.write(`[pod/${child.args[1]}/api] 2026-10-29T18:00:00Z ${value}\n`);
+    };
+    for (let i = 0; i < 600; i++) write(i % 2, i);
+    await waitFor(() => h.text.join('').includes('Z 599\n'));
+    assert.ok(h.text.length < 10);
+    write(0, 'live-a');
+    write(1, 'live-b');
+    await waitFor(() => h.text.join('').includes('live-b'));
+    const rows = filter(h.text.join(''), {source: '/api'});
+    assert.equal(rows.length, 602);
+    assert.deepEqual(rows.slice(-2).map(row => [row.source, row.text]), [
+      ['pod/web-a/api', 'live-a'], ['pod/web-b/api', 'live-b']
+    ]);
+  } finally {
+    h.session.stop();
+  }
 });
