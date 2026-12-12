@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.42] - 2026-12-12
+
+- Follow live logs from all Deployment replicas in the Logs tab and bottom panel. Bursts of log lines are batched to keep the viewer responsive, and each line shows one Pod/container label for filtering.
+
 ## [0.5.41] - 2026-12-11
 
 - Switch between app, init, and ephemeral containers in the bottom Pod log tab. The selected container streams in the same tab and keeps your line count.
