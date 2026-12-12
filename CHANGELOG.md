@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.42] - 2026-12-12
+
+- Follow live logs from all Deployment replicas in the Logs tab and bottom panel. Bursts of log lines are batched to keep the viewer responsive, and each line shows one Pod/container label for filtering.
+
+## [0.5.41] - 2026-12-11
+
+- Switch between app, init, and ephemeral containers in the bottom Pod log tab. The selected container streams in the same tab and keeps your line count.
+
+## [0.5.40] - 2026-12-11
+
+- New Pods and Nodes appear at the top of the default resource list as they are created, including during live updates to paginated lists. Explicit column sorts still take precedence.
+
 ## [0.5.39] - 2026-12-10
 
 - Open Logs from a multi-container Pod to switch between app, init, and ephemeral containers. The picker starts with the Pod’s annotated default container when available.
