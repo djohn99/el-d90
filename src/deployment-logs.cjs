@@ -90,6 +90,20 @@ function start(input, options = {}) {
     });
   }
   function emit(text) { if (!stopped) { try { options.onData?.(text); } catch {} } }
+  // Bound IPC traffic and history rescans even when many replicas replay their tails.
+  let pending = '', flushTimer;
+  function flush() {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+    const data = pending;
+    pending = '';
+    if (data) emit(data);
+  }
+  function enqueue(line) {
+    pending += line;
+    if (pending.length >= 65536) flush();
+    else if (!flushTimer) flushTimer = setTimeout(flush, 40);
+  }
   function end(error = null) { if (!ended) { ended = true; try { options.onEnd?.(error); } catch {} } }
   function terminate(record) {
     if (record.child) {
@@ -99,12 +113,14 @@ function start(input, options = {}) {
   }
   function stop() {
     if (stopped) return;
+    flush();
     stopped = true; clearTimeout(timer);
     for (const record of records.values()) terminate(record);
     records.clear(); for (const child of reads) kill(child, 'SIGKILL'); reads.clear(); end();
   }
   function fail(error) {
     if (stopped) return;
+    flush();
     emit(`[Deployment ${namespace}/${name}] ERROR: ${error.message}\n`);
     stopped = true; clearTimeout(timer);
     for (const record of records.values()) terminate(record);
@@ -115,7 +131,7 @@ function start(input, options = {}) {
     if (completed.size > 10000) completed.delete(completed.values().next().value);
   }
   function snapshotEnd() {
-    if (previous && firstSweepDone && ![...records.values()].some(record => record.child)) { stopped = true; end(); }
+    if (previous && firstSweepDone && ![...records.values()].some(record => record.child)) { flush(); stopped = true; end(); }
   }
   function attach(pod, signature, prior) {
     if (stopped) return;
@@ -148,7 +164,12 @@ function start(input, options = {}) {
           if (!record.recent.has(line) && line.length <= 262144) { record.recent.add(line); record.recentBytes += line.length; }
           while (record.recent.size > 2000 || record.recentBytes > 262144) { const first = record.recent.values().next().value; record.recent.delete(first); record.recentBytes -= first.length; }
         }
-        emit(`[${podName}] ${errorStream ? 'ERROR: ' : ''}${line}\n`);
+        if (errorStream) {
+          enqueue(`[${podName}] ERROR: ${line}\n`);
+          return;
+        }
+        const prefixed = line.startsWith(`[pod/${podName}/`);
+        enqueue(prefixed ? line + '\n' : `[${podName}] ${line}\n`);
       }
       stream.on('data', text => {
         buffered += text.toString();
