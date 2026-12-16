@@ -100,7 +100,17 @@
       if (opts.rowKey) sortState.order = rows.map(opts.rowKey);
       markSort();
     }
-    headers.forEach((header,index)=>{const label=header.textContent.trim()||'Actions';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=visible[index];checkbox.setAttribute('aria-label','Show '+label+' column');if(opts.lockedColumns?.includes(index)){visible[index]=true;checkbox.checked=true;checkbox.disabled=true;}const wrapper=document.createElement('label');wrapper.append(checkbox,document.createTextNode(label));columns.querySelector('div').append(wrapper);checkbox.onchange=()=>{if(!checkbox.checked&&visible.filter(Boolean).length===1){checkbox.checked=true;return;}visible[index]=checkbox.checked;apply();};if(!header.textContent.trim())return;const button=document.createElement('button');button.type='button';button.className='sort-column';button.textContent=label+' ↕';button.title=label;header.textContent='';header.append(button);button.onclick=()=>{
+    headers.forEach((header,index)=>{const label=header.textContent.trim()||'Actions';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=visible[index];checkbox.setAttribute('aria-label','Show '+label+' column');if(opts.lockedColumns?.includes(index)){visible[index]=true;checkbox.checked=true;checkbox.disabled=true;}const wrapper=document.createElement('label');wrapper.append(checkbox,document.createTextNode(label));columns.querySelector('div').append(wrapper);checkbox.onchange=()=>{if(!checkbox.checked&&visible.filter(Boolean).length===1){checkbox.checked=true;return;}visible[index]=checkbox.checked;apply();};if(!header.textContent.trim())return;const button=document.createElement('button');button.type='button';button.className='sort-column';button.textContent=label+' ↕';button.title=label;
+      if(opts.compactHeaders){
+        const compact={Namespace:'NS', 'CPU Usage':'CPU', 'Memory Usage':'Mem', 'Metrics Coverage':'Cov.', Desired:'Des.', Updated:'Upd.', Available:'Avail.', Conditions:'Cond.', Images:'Img.', Suspended:'Susp.', 'Active Jobs':'Active', 'Last Schedule':'Last run', 'Time Zone':'Zone'};
+        button.setAttribute('aria-label',label);
+        button.classList.add('resource-heading');
+        const full=document.createElement('span');
+        full.textContent=button.textContent;
+        button.replaceChildren(full);
+        button.dataset.short=compact[label]||label;
+      }
+      header.textContent='';header.append(button);button.onclick=()=>{
       const direction=sortState.index===index?-sortState.direction:1;
       sortState.index=index;
       sortState.direction=opts.onSort?.(index,direction)??direction;

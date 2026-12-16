@@ -26,7 +26,18 @@ function validate(input) {
   if (action === 'delete') {
     args = ['delete', t.resource, t.name, ...t.flags, '--wait=true', '--timeout=60s', '--cascade=background'];
     highRisk = HIGH_RISK_DELETE.has(t.resource.split('.')[0]);
-    impact = 'Deletes this one named resource. A controller may recreate managed objects; storage or dependent resources can be affected.';
+    const impacts = {
+      pods: 'Stops the containers in this Pod. A controller may create a replacement. Local emptyDir data will be lost.',
+      deployments: 'Deletes the Deployment and its owned ReplicaSets and Pods. Traffic may be interrupted.',
+      namespaces: 'Deletes the namespace and all resources inside it, including workloads and claims.',
+      nodes: 'Removes the Node from Kubernetes. Pods may be disrupted and the kubelet may register again.',
+      persistentvolumeclaims: 'Releases the claim. The reclaim policy may permanently delete the backing storage.',
+      persistentvolumes: 'Removes the volume. The reclaim policy may permanently delete the backing storage.',
+      secrets: 'Workloads that require this Secret may fail to start.',
+      customresourcedefinitions: 'Deletes this definition and its custom resources across the cluster.',
+      services: 'Removes this Service endpoint. Clients may lose connectivity.'
+    };
+    impact = impacts[t.resource.split('.')[0]] || 'Deletes this resource and may remove its dependents. A controller may recreate managed objects.';
   } else if (['cordon', 'uncordon', 'drain'].includes(action)) {
     if (t.resource !== 'nodes') throw new Error('Node scheduling actions require a node');
     args = [action, t.name, ...t.flags];

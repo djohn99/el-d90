@@ -11,7 +11,7 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
    const suffix=input.context==='fixture-b'?'b':'a',namespace='team',metadata=name=>({name:name+'-'+suffix,namespace,uid:name+'-'+suffix+'-uid',creationTimestamp:'2026-10-31T00:00:00Z'});
    if(input.resource==='namespaces')return{items:[{kind:'Namespace',metadata:{name:'team'}}]};
    if(input.resource==='pods')return{items:[{apiVersion:'v1',kind:'Pod',metadata:metadata('pod'),spec:{containers:[{name:'web',image:'fixture:1'}]},status:{phase:'Running',containerStatuses:[{name:'web',ready:true}]}}]};
-   if(input.resource==='nodes')return{items:[{apiVersion:'v1',kind:'Node',metadata:{...metadata('node'),namespace:undefined},status:{allocatable:{cpu:'2',memory:'4Gi',pods:'50'},capacity:{cpu:'2',memory:'4Gi'},conditions:[{type:'Ready',status:'True'}]}}]};
+   if(input.resource==='nodes')return{items:[{apiVersion:'v1',kind:'Node',metadata:{...metadata('node'),namespace:undefined},status:{allocatable:{'ephemeral-storage':'80Gi',cpu:'2',memory:'4Gi',pods:'50'},capacity:{'ephemeral-storage':'100Gi',cpu:'2',memory:'4Gi'},conditions:[{type:'Ready',status:'True'}]}}]};
    if(input.resource==='deployments')return{items:[{apiVersion:'apps/v1',kind:'Deployment',metadata:metadata('deployment'),spec:{replicas:1,selector:{matchLabels:{app:'fixture'}}},status:{readyReplicas:1}}]};
    if(input.resource==='configmaps')return{items:[{apiVersion:'v1',kind:'ConfigMap',metadata:metadata('config'),data:{setting:'synthetic'}}]};
    return{items:[]};
@@ -24,8 +24,29 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
  const ready=async(view,context='fixture-a')=>page.waitForFunction(({view,context})=>state.view===view&&state.context===context&&state.initialized&&!state.loading,{view,context});
  const nav=async(view,context='fixture-a')=>{await page.evaluate(view=>{window.paintNavigation=navigate(view);},view);await ready(view,context);};
  const row=async(view,suffix='a')=>page.locator((view==='overview'?'#overview-table':'#resource-table')+' [aria-label="Open '+({pods:'pod',nodes:'node',deployments:'deployment',overview:'pod'}[view])+'-'+suffix+'"]').waitFor();
+ await page.evaluate(() => {
+   const original = state.context;
+   state.context = 'arn:aws:eks:region:account:cluster/prod-example';
+   paintContext();
+   if ($('production-flag').hidden) throw Error('Missing production warning');
+   state.context = original;
+   paintContext();
+ });
+ assert.equal(await page.locator('#production-flag').isVisible(), false);
  // Initial Overview must become usable although its metrics Promise has no result.
  await chooseContext(page,'fixture-a');await ready('overview');await row('overview');assert.ok((await pending()).some(r=>r.channel==='pods:table-data'));
+ assert.match(await page.locator('#health-caption').innerText(), /Updated/);
+ assert.match(await page.locator('#overview-table .container-summary').first().innerText(), /1\/1 ready/);
+ await page.evaluate(() => {
+   const results = state.overviewResults;
+   beginOverview();
+   if ($('health-badge').textContent !== 'Loading…' || $('health-percent').textContent !== '—') throw Error('Stale readiness');
+   renderOverview(results.map((r,i) => i === 3 ? {status:'rejected',reason:new Error('Events denied')} : r));
+   state.overviewResults = results;
+ });
+ assert.match(await page.locator('#event-freshness').innerText(), /Events denied/);
+ assert.equal(await page.locator('#health-badge').innerText(), 'Healthy');
+ await page.evaluate(() => renderOverview(state.overviewResults));
  for(const entry of await pending())await release(entry.id,'startup-'+entry.id);
  for(const[view,channel]of [['pods','pods:table-data'],['nodes','nodes:table-data'],['deployments','deployments:metrics'],['overview','pods:table-data']]){
   await nav('configmaps');const prior=new Set((await pending()).map(r=>r.id));await nav(view);await row(view);
@@ -45,5 +66,19 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
  await chooseContext(page,'fixture-b');await ready('overview','fixture-b');await nav('nodes','fixture-b');await row('nodes','b');const clusterB=(await pending()).find(r=>r.channel==='nodes:table-data'&&r.context==='fixture-b');assert.ok(clusterB);
  await release(clusterB.id,'cluster-b-current','333m');await page.waitForFunction(()=>state.nodeTableData?.metrics?.['node-b']?.cpu==='333m');await release(clusterA.id,'cluster-a-late','999m');
  assert.equal(await page.evaluate(()=>state.context),'fixture-b');assert.equal(await page.evaluate(()=>state.nodeTableData.metrics['node-b'].cpu),'333m');assert.match(await page.locator('#resource-table').textContent(),/node-b/);assert.ok(!await page.locator('#notice').textContent().then(text=>text.includes('cluster-a-late')));
+ const storage = page.locator('#resource-table td[data-node-column="disk"]').first();
+ assert.match(await storage.textContent(), /80.00 GiB allocatable \/ 100.00 GiB capacity/);
+ assert.equal(await storage.locator('[role="progressbar"]').count(), 0);
+ await page.evaluate(() => {
+   const node = structuredClone(state.items[0]);
+   node.metadata.name = 'worker-' + 'a'.repeat(52) + '.example.internal';
+   state.nodeTableData.metrics[node.metadata.name] = {cpu:'1250m'};
+   renderTable('resource-table', [node], 'nodes');
+ });
+ for (const key of ['name','cpu']) {
+   const cell = page.locator('#resource-table td[data-node-column="' + key + '"] .node-cell').first();
+   assert.ok(await cell.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1), key + ' is clipped');
+ }
+
  assert.deepEqual(errors,[]);console.log('PASS: Pods/Nodes/Deployments/Overview rows and navigation complete before unresolved optional metrics; late generation/context results cannot replace newer data or warnings');
 }finally{await app?.close();fs.rmSync(temp,{recursive:true,force:true});}})().catch(error=>{console.error(error);process.exitCode=1});

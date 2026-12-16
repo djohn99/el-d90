@@ -205,7 +205,7 @@ handle('resource:rollout-status', actions.rolloutStatus);
 handle('resource:action', async input => {
   const operation=actions.validate(input);
   if(operation.confirmation.typedName && input.confirmName!==operation.confirmation.typedName)throw new Error('Type the exact resource name to confirm this action');
-  const result=await dialog.showMessageBox(window,{type:'warning',buttons:['Cancel','Confirm '+operation.action],defaultId:0,cancelId:0,message:operation.confirmation.title,detail:`Context: ${operation.context}\nNamespace: ${operation.namespace || 'cluster scoped'}\n${operation.confirmation.impact}`});
+  const result=await dialog.showMessageBox(window,{type:'warning',buttons:['Cancel','Confirm '+operation.action],defaultId:0,cancelId:0,message:operation.confirmation.title,detail:`Target: ${operation.resource}/${operation.name}\nContext: ${operation.context}\nNamespace: ${operation.namespace || 'cluster scoped'}\n${operation.confirmation.impact}`});
   if(result.response!==1)return{cancelled:true};await workspacePolicy.assertAllowed('resource:action',input);return actions.perform(input);
 });
 for(const [channel,fn] of Object.entries({'helm:repos':helm.repos,'helm:search':helm.search,'helm:versions':helm.versions,'helm:values':helm.values,'helm:release-values':helm.releaseValues,'helm:history':helm.history,'helm:preview':helm.preview}))handle(channel,fn);
