@@ -28,10 +28,24 @@ async function text(page,id,value){await page.locator(id).filter({hasText:value}
  await page.locator('#helm-upgrade-preview').click();await text(page,'#helm-upgrade-preview-status','Preview ready');await page.locator('#helm-upgrade-values').fill('replicaCount: 4\n');assert.equal(await page.locator('#helm-upgrade-perform').isDisabled(),true);
  await page.locator('#helm-upgrade-preview').click();await text(page,'#helm-upgrade-preview-status','Preview ready');await page.locator('#helm-upgrade-perform').click();await text(page,'#helm-upgrade-output','FIXTURE_HELM_APPLIED');
  await page.locator('#helm-load-history').click();await page.locator('.helm-rollback').waitFor();
- await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:0});});await page.locator('.helm-rollback').click();await text(page,'#helm-release-output','cancelled');await page.locator('#helm-uninstall').click();await text(page,'#helm-release-output','cancelled');
+ await app.evaluate(({dialog})=>{dialog.showMessageBox=async(_w,options)=>{globalThis.confirmations.push(options);return {response:0};};});await page.locator('.helm-rollback').click();await text(page,'#helm-release-output','cancelled');await page.locator('#helm-uninstall').click();await text(page,'#helm-release-output','cancelled');
  assert.equal(calls().some(c=>c.args[0]==='helm'&&['rollback','uninstall'].includes(c.args[1])),false);
  const confirmations=await app.evaluate(()=>globalThis.confirmations);assert.ok(confirmations.some(c=>c.detail.includes('fixture-a')&&c.detail.includes('team')));
  await page.getByRole('button',{name:'Close details'}).click();await sidebarView(page,'pods');await page.getByRole('button',{name:'Open fixture-pod',exact:true}).click();await page.locator('#describe-resource').click();await text(page,'#resource-management-output','fixture operation completed');assert.equal(await page.locator('#resource-confirm-name').count(),0);await page.locator('#delete-resource').click();await text(page,'#resource-management-output','cancelled');assert.equal(calls().some(c=>c.args[0]==='delete'),false);
  await page.getByRole('button',{name:'Close details'}).click();await sidebarView(page,'deployments');await page.getByRole('button',{name:'Open fixture-deployment',exact:true}).click();assert.equal(await page.locator('#resource-confirm-name').count(),0);await page.locator('#delete-resource').click();await text(page,'#resource-management-output','cancelled');assert.equal(calls().some(c=>c.args[0]==='delete'),false);
- assert.deepEqual(errors,[]);console.log('PASS: actual range samples/CSV, version-pinned Helm install/upgrade, changed-values preview invalidation, native target confirmation and rollback/uninstall cancellation');
-}finally{if(app)await app.close();fs.rmSync(temp,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});
+ const deletion = await app.evaluate(() => globalThis.confirmations.findLast(c => c.detail?.includes('Target: deployments/fixture-deployment')));
+ assert.ok(deletion);
+ assert.match(deletion.detail, /fixture-a/);
+ assert.match(deletion.detail, /ReplicaSets and Pods/);
+ assert.deepEqual(errors,[]);
+} finally {
+  try {
+    await app?.close();
+  } finally {
+    // In-flight mock CLI processes can recreate calls.jsonl during removal.
+    // Retry transient filesystem contention, but still fail on persistent errors.
+    await fs.promises.rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+console.log('PASS: actual range samples/CSV, version-pinned Helm install/upgrade, changed-values preview invalidation, native target confirmation and rollback/uninstall cancellation');
+})().catch(e=>{console.error(e);process.exitCode=1;});

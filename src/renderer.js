@@ -110,7 +110,7 @@ async function initializeContext(context) {
   state.loading=true;hidden('busy',false);
   await closeDrawer();state.readRequestId=crypto.randomUUID(); state.generation = ++requestEpoch;
   state.context = context; state.namespace = state.namespaces.length===1?state.namespaces[0]:'*'; state.namespaceError = ''; state.namespacesKnown = false; state.discoveryError = ''; state.discoveryPartial = false; state.catalogue = []; state.dynamicResource = ''; hidden('namespace-warning', true); hidden('namespace-manual', true); renderDiscoveryWarning(); renderNamespaceOptions();
-  $('breadcrumb-context').textContent = context || 'No cluster selected';
+  paintContext();
   notice();
   if (!context) {state.loading=false;hidden('busy',true); hidden('welcome', false); hidden('overview', true); hidden('resource-view', true); hidden('special-view', true); connection('Disconnected'); return; }
   connection(state.demo ? 'Demo · sample data' : 'Connecting…', state.demo);
@@ -118,7 +118,7 @@ async function initializeContext(context) {
   try {
     const namespaces = state.demo?await list('namespaces'):await invoke('kube:list',{context:selected,resource:'namespaces',namespace:'*',requestId:crypto.randomUUID()});
     if (state.context !== selected) return;
-    state.namespacesKnown = true; state.namespaceNames = [...new Set([...(namespaces.items || []).map(n=>n.metadata.name),...state.namespaces])];renderNamespaceOptions();
+    state.namespaceUpdated = Date.now(); state.namespacesKnown = true; state.namespaceNames = [...new Set([...(namespaces.items || []).map(n=>n.metadata.name),...state.namespaces])];renderNamespaceOptions();
     connection(state.demo ? 'Demo · sample data' : 'Connected', true);
   } catch (e) { if (state.context === selected) { state.namespaceError = `Namespace list unavailable: ${e.message}\nEnter a namespace below to browse resources allowed by your permissions.`; $('namespace-warning').textContent = state.namespaceError; hidden('namespace-warning', false); hidden('namespace-manual', false); } }
   if (state.context === selected) { await discovery; if(state.context === selected) { state.initialized=true; await refresh(); saveWorkspacePreferences(); } }
@@ -169,6 +169,24 @@ const overviewKinds = ['pods', 'deployments', 'nodes', 'events'];
 function overviewNamespaces(kind) {
   return kind === 'nodes' ? [] : state.namespaces;
 }
+function beginOverview() {
+  state.overviewResults = null;
+  renderOverview(overviewKinds.map(() => ({status:'pending'})));
+}
+function sectionState(result) {
+  if (result.status === 'pending') return 'Loading…';
+  if (result.status === 'rejected') return 'Unavailable · ' + (result.reason?.message || 'Request failed');
+  const updated = state.demo ? 'Sample data' : 'Updated ' + new Date(result.updated).toLocaleString();
+  return [updated, ...(result.value.warnings || [])].join(' · ');
+}
+async function overviewSection(kind, background) {
+  try {
+    const value = await list(kind, background);
+    return {status:'fulfilled', value, updated:Date.now()};
+  } catch (reason) {
+    return {status:'rejected', reason};
+  }
+}
 function renderOverview(results, preserveOrder = false) {
   const [pods, deployments, nodes, events] = results.map(r => r.status === 'fulfilled' ? r.value.items || [] : []);
   const good = pods.filter(p => health(p).ready).length, pending = pods.filter(p => !health(p).ready && health(p).tone === 'yellow').length, errors = pods.filter(p => health(p).tone === 'red').length;
@@ -176,16 +194,39 @@ function renderOverview(results, preserveOrder = false) {
   const readyDeploys = deployments.filter(d => health(d).tone === 'green').length;
   const readyNodes = nodes.filter(n => health(n).tone === 'green').length;
   const cards = [['Total pods', pods.length, `${good} healthy · ${pending + errors} need attention`, '⬡', percent], ['Deployments', deployments.length, `${readyDeploys} available`, '▤', deployments.length ? readyDeploys / deployments.length * 100 : 0], ['Cluster nodes', nodes.length, `${readyNodes} ready`, '▦', nodes.length ? readyNodes / nodes.length * 100 : 0], ['Namespaces', state.namespacesKnown ? $('namespace').options.length - 1 : '—', state.namespaces.length>1 ? `${state.namespaces.length} selected namespaces` : state.namespace === '*' ? 'Across your cluster' : `Viewing ${state.namespace}`, '▱', 100]];
-  $('metrics').innerHTML = cards.map(([label, value, foot, icon, progress], i) => `<div class="metric"><div class="metric-top"><span>${label}</span><span class="metric-icon">${icon}</span></div><div class="metric-value">${results[i < 3 ? i : 0].status === 'rejected' && i < 3 ? '—' : value}</div><div class="metric-foot">${escape(i < 3 && results[i].status === 'rejected' ? 'Unavailable · request failed' : i === 3 && !state.namespacesKnown ? 'Unavailable · permission or connection' : foot)}</div><div class="metric-line"><i style="width:${i < 3 && results[i].status === 'rejected' ? 0 : progress}%"></i></div></div>`).join('');
+  const namespaceResult = state.namespacesKnown
+    ? {status:'fulfilled', updated:state.namespaceUpdated, value:{}}
+    : state.namespaceError ? {status:'rejected', reason:{message:state.namespaceError}} : {status:'pending'};
+  $('metrics').innerHTML = cards.map(([label, value, foot, icon, progress], i) => {
+    const result = i === 3 ? namespaceResult : results[i];
+    const known = result.status === 'fulfilled';
+    return `<div class="metric"><div class="metric-top"><span>${label}</span><span class="metric-icon">${icon}</span></div>
+      <div class="metric-value">${known ? value : '—'}</div>
+      <div class="metric-foot">${known ? escape(foot) : ''}</div>
+      <div class="section-state">${escape(sectionState(result))}</div>
+      <div class="metric-line"><i style="width:${known ? progress : 0}%"></i></div></div>`;
+  }).join('');
+  const podState = sectionState(results[0]);
+  $('event-freshness').textContent = sectionState(results[3]);
+  $('workload-freshness').textContent = podState;
   $('health-percent').textContent = pods.length ? `${percent}%` : '—'; $('health-ring').style.setProperty('--health-percent', `${percent}%`);
   $('health-legend').innerHTML = [['Healthy', good, 'green'], ['Pending', pending, 'yellow'], ['Needs attention', errors, 'muted']].map(([label, n, tone]) => `<div class="legend-row"><span class="dot ${tone}"></span>${label}<b>${n}</b></div>`).join('');
-  $('health-badge').textContent = errors ? 'Needs attention' : pending ? 'Progressing' : pods.length ? 'Healthy' : 'No pods'; $('health-badge').className = `pill ${errors || pending ? 'yellow' : 'green'}`;
-  $('health-caption').textContent = `${good} of ${pods.length} pods ready or completed`;
+  $('health-badge').textContent = results[0].value?.warnings?.length ? 'Partial data' : errors ? 'Needs attention' : pending ? 'Progressing' : pods.length ? 'Healthy' : 'No pods'; $('health-badge').className = `pill ${errors || pending || results[0].value?.warnings?.length ? 'yellow' : pods.length ? 'green' : 'gray'}`;
+  $('health-caption').textContent = `${good} of ${pods.length} pods ready or completed · ${podState}`;
   events.sort((a, b) => new Date(b.lastTimestamp || b.metadata.creationTimestamp) - new Date(a.lastTimestamp || a.metadata.creationTimestamp));
   $('activity').innerHTML = events.length ? events.slice(0, 4).map(e => `<div class="activity-item"><span class="activity-symbol${e.type === 'Warning' ? ' warning' : ''}">${e.type === 'Warning' ? '!' : '✓'}</span><div>${escape(e.reason || e.involvedObject?.name || 'Cluster event')}<p>${escape(e.message || '')}</p></div><time>${age(e.lastTimestamp || e.metadata.creationTimestamp)} ago</time></div>`).join('') : '<div class="empty">No recent events.</div>';
+  if (results[3].status !== 'fulfilled') $('activity').replaceChildren();
+  if (results[0].status !== 'fulfilled') {
+    $('health-badge').textContent = results[0].status === 'pending' ? 'Loading…' : 'Unavailable';
+    $('health-badge').className = 'pill gray';
+    $('health-caption').textContent = podState;
+    $('health-legend').replaceChildren();
+    $('overview-table').textContent = results[0].status === 'pending' ? 'Loading…' : 'Pods unavailable';
+    return;
+  }
+  const warnings = state.podTableData?.warnings || [];
+  if (warnings.length) $('workload-freshness').textContent += ' · ' + warnings.join(' · ');
   renderTable('overview-table', pods, 'pods', 6, preserveOrder);
-  if (results[0].status === 'rejected') { $('health-badge').textContent = 'Unavailable'; $('health-badge').className = 'pill gray'; $('health-percent').textContent = '—'; $('health-caption').textContent = 'Pod readiness unavailable because the request failed'; $('health-legend').innerHTML = '<p>Request failed. Readiness is unknown.</p>'; $('overview-table').innerHTML = '<div class="empty">Pods unavailable. See the request error above.</div>'; }
-  if (results[3].status === 'rejected') $('activity').innerHTML = '<div class="empty">Events unavailable. See the request error above.</div>';
 }
 async function loadPodTableData(owner,items){const generation=owner.generation;if(owner.demo){const metrics={};for(const pod of items)metrics[pod.metadata.namespace+'/'+pod.metadata.name]={containers:[{cpu:'25m',memory:'32Mi'}]};owner.podTableData={metrics,warnings:[]};}else{try{const value=await invoke('pods:table-data',{context:owner.context,namespaces:[...owner.namespaces]});if(owner.generation===generation)owner.podTableData=value;}catch(e){if(owner.generation===generation)owner.podTableData={warnings:[e.message]};}}}
 function resourceRowKey(item) {
@@ -215,12 +256,12 @@ async function refresh({background = false} = {}) {
   if(!SPECIAL_VIEWS.includes(state.view))$('special-content').replaceChildren();
   try {
     if (state.view === 'overview') {
+      if (!background) beginOverview();
       const podMetrics=state.demo?null:loadPodTableData(state,[]);
-      const results = await Promise.allSettled(overviewKinds.map(kind => list(kind, background)));
+      const results = await Promise.all(overviewKinds.map(kind => overviewSection(kind, background)));
       if (generation !== state.generation) return;
       if (background) {
-        if (results.some(result => result.status === 'rejected' || result.value.warnings?.length)) return;
-        results[0].value.items = preserveRowOrder(state.overviewResults?.[0]?.value?.items || [], results[0].value.items || []);
+        if (results[0].status === 'fulfilled') results[0].value.items = preserveRowOrder(state.overviewResults?.[0]?.value?.items || [], results[0].value.items || []);
         await podMetrics;
         if (generation !== state.generation || refreshWouldInterrupt()) return;
         state.overviewResults = results;
@@ -271,6 +312,8 @@ async function refresh({background = false} = {}) {
       if(owner.demo&&kind==='pods')await loadPodTableData(owner,result.items||[]);
       if(owner.demo&&kind==='nodes'){const metrics={};for(const node of result.items||[])metrics[node.metadata.name]={cpu:'750m',memory:'2Gi'};const podCounts={};for(const pod of window.demoWorkspace.list('pods','*').items)if(pod.spec?.nodeName&&!['Succeeded','Failed'].includes(pod.status?.phase))podCounts[pod.spec.nodeName]=(podCounts[pod.spec.nodeName]||0)+1;owner.nodeTableData={metrics,podCounts,podsAvailable:true,warnings:[]};}
       if(owner.demo&&kind==='deployments')for(const d of result.items||[])d._elD90Usage={cpu:(d.status?.readyReplicas||0)*.025,memory:(d.status?.readyReplicas||0)*32*1024**2,pods:d.status?.readyReplicas||0,cpuSamples:d.status?.readyReplicas||0,memorySamples:d.status?.readyReplicas||0};
+      if (state !== owner || generation !== owner.generation || activeResource() !== kind) return;
+      waitingForList = false;
       owner.listPartial=false;owner.items=result.items||[];syncSelectedResource(owner,kind,owner.items);owner.listWarnings=result.warnings||[];filterTable();if(owner.listWarnings.length)notice(owner.listWarnings.join('\n'));else if(!owner.demo)notice();connection(owner.demo?'Demo · sample data':owner.namespaceError||owner.listWarnings.length?'Connected · partial data':'Connected',true);
       if(extraRequest)extraRequest.then(usage=>{
         if(state!==owner||owner.generation!==generation||activeResource()!==kind)return;
@@ -282,10 +325,11 @@ async function refresh({background = false} = {}) {
     }
     if(generation!==state.generation)return;
     $('updated').textContent = `${state.demo ? 'Sample data · ' : ''}Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  } catch (e) { if (!background && generation === state.generation) { state.items=[];state.listPartial=false;error(e); connection('Request failed'); if (SPECIAL_VIEWS.includes(state.view)) $('special-content').innerHTML = '<div class="empty">This view is unavailable. See the request error above.</div>'; $('resource-table').innerHTML = '<div class="empty">Unable to load resources. Check the connection message above.</div>'; } }
+  } catch (e) { if (!background && generation === state.generation) { waitingForList=false;state.items=[];state.listPartial=false;error(e); connection('Request failed'); if (SPECIAL_VIEWS.includes(state.view)) $('special-content').innerHTML = '<div class="empty">This view is unavailable. See the request error above.</div>'; $('resource-table').innerHTML = '<div class="empty">Unable to load resources. Check the connection message above.</div>'; } }
   finally { if (generation === state.generation) { state.loading = false; hidden('busy', true);if (!background) workspaceUI?.onState(); } }
 }
 function filterTable({preserveScroll = false} = {}) {
+  if (!tableScope || waitingForList) return;
   const scrollTargets = () => [document.querySelector('main'), $('resource-table'),
     $('resource-table').querySelector('.virtual-table-scroll')];
   const focusedSort = preserveScroll && document.activeElement?.matches('.sort-column')
@@ -303,7 +347,33 @@ function filterTable({preserveScroll = false} = {}) {
   if (focusedSort !== null) table.querySelector('thead tr')?.cells[focusedSort]?.querySelector('button')?.focus({preventScroll: true});
   if (preserveScroll) scrollTargets().forEach((el, index) => el?.scrollTo(...scroll[index]));
 }
+// The table host is shared by all workspaces. Retire its controls synchronously
+// with the heading, before drawer cleanup or a list request can yield.
+let tableScope = null;
+let waitingForList = false;
+function prepareResourceTable() {
+  const resourceView = state.view !== 'overview' && !SPECIAL_VIEWS.includes(state.view);
+  const scope = resourceView && state.context
+    ? JSON.stringify([state.demo, state.context, activeResource(), [...state.namespaces].sort()])
+    : null;
+  if (scope === tableScope) return;
+  tableScope = scope;
+  waitingForList = Boolean(scope);
+  const table = $('resource-table');
+  table.replaceChildren();
+  $('resource-count').textContent = '';
+  if (!scope) return;
+  state.items = [];
+  state.listPartial = false;
+  state.listWarnings = [];
+  const loading = document.createElement('div');
+  loading.className = 'empty';
+  loading.setAttribute('role', 'status');
+  loading.textContent = 'Loading resources…';
+  table.append(loading);
+}
 function updatePageHeading(){
+ prepareResourceTable();
  $('save-pods-view').hidden=state.view!=='pods';
  const cluster=state.view==='cluster',resource=activeResource(),compact=state.view!=='overview'&&!SPECIAL_VIEWS.includes(state.view),clusterScoped=cluster||window.elD90NavigationResources.some(r=>r.key===resource&&!r.namespaced)||['nodes','namespaces','persistentvolumes','storageclasses','clusterroles','clusterrolebindings','customresourcedefinitions'].includes(resource)||state.catalogue.find(item=>item.key===resource)?.namespaced===false;document.querySelector('.page-heading').classList.toggle('compact-resource-heading',compact);document.querySelector('.content').classList.toggle('compact-resource-content',compact);document.querySelector('.resource-filters').hidden=state.view==='events';
  $('eyebrow').textContent=cluster?'YOUR WHOLE CLUSTER':state.view==='overview'?'NAMESPACE OVERVIEW':'EXPLORE YOUR CLUSTER';
@@ -316,10 +386,13 @@ function updatePageHeading(){
 async function navigate(view) {window.elD90TextFind?.close();
   ++workspaceIntent;
   if(!WORKSPACE_VIEWS.includes(state.view))lastResourceView=captureView();workspaceUI?.cancel();window.elD90History.stopContext(state.context);clearTimeout(searchTimer);
+  const navigation = state.generation = ++requestEpoch;
   document.querySelector('main').scrollTop=0;state.view = view;$('page-title').innerHTML = `${escape(titles[view] || view)}<span class="heading-dot">.</span>`;
   updatePageHeading();
   document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-  $('search').value = '';state.search='';$('status-filter').value='';state.statusFilter='';$('label-filter').value='';state.labelFilter=''; await closeDrawer(); saveWorkspacePreferences(); if (state.context||NO_CONTEXT_VIEWS.includes(view)){const pending=refresh(),generation=state.generation;await pending;return generation;}
+  $('search').value = '';state.search='';$('status-filter').value='';state.statusFilter='';$('label-filter').value='';state.labelFilter=''; await closeDrawer();
+  if (navigation !== state.generation) return;
+  saveWorkspacePreferences(); if (state.context||NO_CONTEXT_VIEWS.includes(view)){const pending=refresh(),generation=state.generation;await pending;return generation;}
   hidden('welcome', false);
   hidden('special-view', true);
 }
@@ -401,7 +474,7 @@ function podLogContainers(pod) {
 }
 async function openDetail(object, kind, restoring = false) {
   if (!restoring) await closeDrawer(); state.originalYaml='';editorTools?.clear();state.isCreating=false; hidden('create-controls',true);state.selected = structuredClone(object); state.selectedKind = kind;
-  $('detail-kind').textContent = object.kind; $('detail-name').textContent = object.metadata.name; $('detail-scope').textContent = `${state.context} / ${object.metadata.namespace || 'cluster scoped'}`;
+  $('detail-kind').textContent = object.kind; $('detail-name').textContent = object.metadata.name; $('detail-scope').textContent = `${$('production-flag').hidden ? '' : 'PRODUCTION · '}${state.context} / ${object.metadata.namespace || 'cluster scoped'}`;
   $('detail-summary').replaceChildren();paintResourceSummary(object,kind);
   if (kind === 'deployments') attachOwnedReplicaSets(object);
   const containers=window.elD90WorkloadHistory.containers(object);
@@ -572,7 +645,7 @@ $('context-popover').onkeydown=event=>{if(event.key==='Escape'){event.preventDef
 document.addEventListener('click',event=>{if(!$('context-popover').classList.contains('hidden')&&!$('context-popover').contains(event.target)&&!event.target.closest('#context-trigger,#welcome-context'))closeContextPicker();});
 $('context').onchange = () => selectContext($('context').value).catch(error);
 let listPaintFrame=0;
-window.eld90.onListPage(value=>{if(!state.loading||value.context!==state.context||value.requestId!==state.readRequestId||value.resource!==activeResource()||SPECIAL_VIEWS.includes(state.view)||state.view==='overview')return;if(state.listProgressId!==value.requestId){state.listProgressId=value.requestId;state.items=[];}state.listPartial=true;state.items.push(...value.items);if(!listPaintFrame)listPaintFrame=requestAnimationFrame(()=>{listPaintFrame=0;if(value.context===state.context&&value.requestId===state.readRequestId&&state.listPartial)filterTable();});});
+window.eld90.onListPage(value=>{if(!state.loading||value.context!==state.context||value.requestId!==state.readRequestId||value.resource!==activeResource()||SPECIAL_VIEWS.includes(state.view)||state.view==='overview')return;if(state.listProgressId!==value.requestId){state.listProgressId=value.requestId;state.items=[];}waitingForList=false;state.listPartial=true;state.items.push(...value.items);if(!listPaintFrame)listPaintFrame=requestAnimationFrame(()=>{listPaintFrame=0;if(value.context===state.context&&value.requestId===state.readRequestId&&state.listPartial)filterTable();});});
 window.eld90.onNavigate(view=>{if(Object.hasOwn(titles,view))navigate(view).catch(error);});
 $('namespace').onchange = () => setNamespaceSelection($('namespace').value === '*' ? [] : [$('namespace').value]);
 $('navigation').onclick = e => { const b = e.target.closest('[data-view]'); if (b) navigate(b.dataset.view); };
@@ -873,9 +946,18 @@ function renderNamespaceOptions() {
   if($('namespace-clear'))$('namespace-clear').onclick=()=>setNamespaceSelection([]).catch(error);
   updatePageHeading();
 }
+function paintContext() {
+  const contextName = state.context.replace(/\bnon[-_. ]+prod(?:uction)?\b/gi, '');
+  const production = !state.demo && /(?:^|[^a-z0-9])(?:prod|production|prd)(?:$|[^a-z0-9])/i.test(contextName);
+  $('production-flag').hidden = !production;
+  document.body.classList.toggle('production-context', production);
+  $('breadcrumb-context').textContent = state.context || 'No cluster selected';
+  $('breadcrumb-context').title = state.context;
+  if (state.view === 'overview') beginOverview();
+}
 function paintWorkspace() {paintRestartProgress();window.elD90SecretValues.clear();window.elD90ResourceData.clear();
   $('special-content').innerHTML='';$('detail-summary').innerHTML='';$('yaml-editor').value='';$('logs-output').textContent='';
-  sessionUI?.setContext();$('context').value=state.context;$('breadcrumb-context').textContent=state.context || 'No cluster selected';renderClusterTabs();renderNamespaceOptions();
+  sessionUI?.setContext();$('context').value=state.context;paintContext();renderClusterTabs();renderNamespaceOptions();
   $('page-title').innerHTML=`${escape(titles[state.view]||state.view)}<span class="heading-dot">.</span>`;
   updatePageHeading();
   document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===state.view));
@@ -915,8 +997,20 @@ async function disconnectWorkspace(context) {
 }
 async function setNamespaceSelection(values,keepOpen=false) {
   if(values.includes('__multiple__'))return;
+  // Retire both final responses and streamed pages before awaiting drawer cleanup.
+  const owner = state;
+  const generation = owner.generation = ++requestEpoch;
+  const requestId = owner.readRequestId;
+  owner.readRequestId = null;
+  if (requestId) invoke('read:cancel', {context:owner.context, requestId}).catch(() => {});
+  owner.loading = Boolean(owner.context);
   state.namespaces=[...new Set(values)].filter(v=>v!=='*');state.namespace=state.namespaces.length===1?state.namespaces[0]:'*';state.namespaceNames=[...new Set([...state.namespaceNames,...state.namespaces])];
-  renderNamespaceOptions();if(!keepOpen){hidden('namespace-popover',true);$('namespace-multi').setAttribute('aria-expanded','false');}await closeDrawer();saveWorkspacePreferences();await refresh();
+  renderNamespaceOptions();
+  if(!keepOpen){hidden('namespace-popover',true);$('namespace-multi').setAttribute('aria-expanded','false');}
+  await closeDrawer();
+  if (state !== owner || owner.generation !== generation) return;
+  saveWorkspacePreferences();
+  await refresh();
 }
 function openNamespacePicker() {
   closeContextPicker();
@@ -1050,7 +1144,7 @@ async function resourceRowAction(kind, object, action) {
 
 function addManagementActions(object,kind) {
   const node=kind==='nodes',cron=kind==='cronjobs';
-  $('detail-summary').insertAdjacentHTML('beforeend',`<h3>Resource management</h3><div class="workload-actions"><button id="describe-resource" class="button secondary">Describe</button>${['deployments','statefulsets','daemonsets'].includes(kind)?'<button id="rollout-status" class="button secondary">Rollout status</button>':''}${node?'<button class="button secondary node-action" data-action="cordon">Cordon</button><button class="button secondary node-action" data-action="uncordon">Uncordon</button><button class="danger-button node-action" data-action="drain">Drain node</button>':''}${cron?`<button class="button secondary node-action" data-action="${object.spec?.suspend?'resume':'suspend'}">${object.spec?.suspend?'Resume schedule':'Suspend schedule'}</button>`:''}<button id="delete-resource" class="danger-button">Delete resource</button></div>${node?`<label class="confirm-name-label">For node drain, type the exact node name<input id="resource-confirm-name" aria-label="Confirm resource name" placeholder="${escape(object.metadata.name)}"></label>`:''}<pre id="resource-management-output" class="console management-output" role="status"></pre>`);
+  $('detail-summary').insertAdjacentHTML('beforeend',`<h3>Resource management</h3><div class="workload-actions"><button id="describe-resource" class="button secondary">Describe</button>${['deployments','statefulsets','daemonsets'].includes(kind)?'<button id="rollout-status" class="button secondary">Rollout status</button>':''}${node?'<button class="button secondary node-action" data-action="cordon">Cordon</button><button class="button secondary node-action" data-action="uncordon">Uncordon</button>':''}${cron?`<button class="button secondary node-action" data-action="${object.spec?.suspend?'resume':'suspend'}">${object.spec?.suspend?'Resume schedule':'Suspend schedule'}</button>`:''}</div><div class="danger-heading">Destructive actions</div><div class="workload-actions">${node?'<button class="danger-button node-action" data-action="drain">Drain node</button>':''}<button id="delete-resource" class="danger-button">Delete resource</button></div>${node?`<label class="confirm-name-label">For node drain, type the exact node name<input id="resource-confirm-name" aria-label="Confirm resource name" placeholder="${escape(object.metadata.name)}"></label>`:''}<pre id="resource-management-output" class="console management-output" role="status"></pre>`);
   const owner=state,epoch=state.detailGeneration,target={context:owner.context,namespace:object.metadata.namespace || '*',resource:kind,name:object.metadata.name};
   const display=text=>{if(state===owner && state.detailGeneration===epoch)$('resource-management-output').textContent=text;};
   async function read(channel) {if(owner.demo)return display('Demo resource details · no cluster request.');try{display(await invoke(channel,target));}catch(e){display(e.message);}}
@@ -1176,7 +1270,7 @@ function applyLiveResources(input, items) {
     const previous = results[index].value?.items || [];
     const next = input.resource === 'pods' ? preserveRowOrder(previous, items) : items;
     if (results[index].status === 'fulfilled' && JSON.stringify(previous) === JSON.stringify(next)) return;
-    results[index] = {status:'fulfilled', value:{items:next}};
+    results[index] = {status:'fulfilled', updated:Date.now(), value:{items:next}};
     renderOverview(results, true);
     return;
   }

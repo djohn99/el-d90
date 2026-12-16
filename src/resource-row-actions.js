@@ -6,8 +6,13 @@
 
   function markup(resource, index) {
     const id = prefix + '-' + index;
-    const buttons = opts.actions(resource).map(([action, label], index) =>
-      `<button type="button"${index === 0 ? ' autofocus' : ''}${action === 'delete' ? ' class="danger-button"' : ''} data-row-action="${action}">${label}</button>`
+    const actions = opts.actions(resource);
+    const destructive = action => ['delete', 'resource-confirm-name', 'drain', 'uninstall'].includes(action);
+    const routine = actions.filter(([action]) => !destructive(action));
+    const dangerous = actions.filter(([action]) => destructive(action));
+    const buttons = [...routine, ...dangerous].map(([action, label], index) =>
+      (index === routine.length ? '<div class="danger-heading">Destructive actions</div>' : '') +
+      `<button type="button"${index === 0 && routine.length ? ' autofocus' : ''}${destructive(action) ? ' class="danger-button"' : ''} data-row-action="${action}">${label}</button>`
     ).join('');
     return `<div class="resource-row-actions">
       <button type="button" class="resource-row-menu-button" popovertarget="${id}" aria-label="Actions for ${opts.escape(resource.metadata.name)}">⋮</button>

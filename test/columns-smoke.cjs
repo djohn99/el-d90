@@ -40,13 +40,17 @@ for (const [view, expected] of [
   ['secrets', ['View keys / values', 'Describe', 'Edit', 'Delete']],
   ['services', ['Port forward', 'Describe', 'Edit', 'Delete']],
   ['storageclasses', ['Describe', 'Edit', 'Delete']],
-  ['nodes', ['Shell', 'SSH / Debug', 'Cordon', 'Drain', 'Describe', 'Edit', 'Delete']],
+  ['nodes', ['Shell', 'SSH / Debug', 'Cordon', 'Describe', 'Edit', 'Drain', 'Delete']],
   ['events', ['View details', 'View YAML']]
 ]) {
   await click(`[data-view="${view}"]`);
   await until(`state.view === '${view}' && !state.loading && document.querySelector('#resource-table .resource-row-menu-button')`);
   await page.locator('#resource-table .resource-row-menu-button').first().click();
   assert.deepEqual(await menu.getByRole('button').allTextContents(), expected, view);
+  if (expected.includes('Delete')) {
+    const firstDanger = menu.locator('.danger-heading + button');
+    assert.equal(await firstDanger.innerText(), view === 'nodes' ? 'Drain' : 'Delete');
+  }
   await page.keyboard.press('Escape');
 }
 
