@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.43] - 2026-12-16
+
+- Switch resources and namespaces without leaving previous rows or actions on screen while the new list loads. Refreshing the same view keeps rows visible.
+- See loading states, update times and errors on Overview. Pods show readiness counts, and Nodes distinguish allocatable ephemeral storage from total capacity.
+- Read clearer tables and filters on smaller screens. Hover over compact Deployment and CronJob headers for their full names.
+- Spot production contexts by name and review the target, scope and impact before deleting a resource. Destructive actions are grouped separately.
+
 ## [0.5.42] - 2026-12-12
 
 - Follow live logs from all Deployment replicas in the Logs tab and bottom panel. Bursts of log lines are batched to keep the viewer responsive, and each line shows one Pod/container label for filtering.
