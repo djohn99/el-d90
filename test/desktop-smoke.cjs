@@ -82,6 +82,9 @@ function alive(pid) { try { process.kill(pid, 0); return true; } catch { return 
     await page.getByRole('button', { name: 'Close details' }).click();
     await waitFor(() => !alive(logPid) && !alive(terminalPid));
     await fileView(application,'resources');
+    // The native menu returns before the renderer has loaded the initial resource.
+    await page.waitForFunction(() => state.view === 'resources' && !state.loading &&
+      document.getElementById('resource-type').getClientRects().length > 0);
     await page.locator('#resource-type').selectOption('widgets.example.test');
     await page.getByRole('button', { name: 'Open fixture-widget', exact: true }).waitFor();
     await sidebarView(page,'metrics');
