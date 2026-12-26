@@ -36,7 +36,7 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
  // Initial Overview must become usable although its metrics Promise has no result.
  await chooseContext(page,'fixture-a');await ready('overview');await row('overview');assert.ok((await pending()).some(r=>r.channel==='pods:table-data'));
  assert.match(await page.locator('#health-caption').innerText(), /Updated/);
- assert.match(await page.locator('#overview-table .container-summary').first().innerText(), /1\/1 ready/);
+ assert.equal(await page.locator('#overview-table .container-summary').first().innerText(), '1/1');
  await page.evaluate(() => {
    const results = state.overviewResults;
    beginOverview();
@@ -50,6 +50,10 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
  for(const entry of await pending())await release(entry.id,'startup-'+entry.id);
  for(const[view,channel]of [['pods','pods:table-data'],['nodes','nodes:table-data'],['deployments','deployments:metrics'],['overview','pods:table-data']]){
   await nav('configmaps');const prior=new Set((await pending()).map(r=>r.id));await nav(view);await row(view);
+  if(view==='pods'){
+    assert.equal(await page.locator('#resource-table .container-summary').first().innerText(), '1/1');
+    assert.equal(await page.locator('#resource-table tbody tr').first().getAttribute('aria-description'), '1/1 containers ready');
+  }
   const entry=(await pending()).find(r=>r.channel===channel&&!prior.has(r.id));assert.ok(entry,view+' did not start its deferred metric read');
   assert.equal(await page.locator('#busy').isVisible(),false,view+' stayed busy waiting for optional metrics');
   // Navigation away is independently usable while the old read remains unresolved.
