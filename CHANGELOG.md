@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.44] - 2026-12-26
+
+- Pods and Overview now show compact container counts such as `1/2` next to the colored indicators. The first number shows how many containers are ready. Tooltips and screen reader descriptions remain available.
+
 ## [0.5.43] - 2026-12-16
 
 - Switch resources and namespaces without leaving previous rows or actions on screen while the new list loads. Refreshing the same view keeps rows visible.
