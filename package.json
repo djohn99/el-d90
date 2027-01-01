@@ -79,8 +79,8 @@
   "overrides": {
     "dompurify": "3.5.1",
     "@electron/asar": {
-      "glob": "14.0.8",
-      "minimatch": "11.0.11"
+      "glob": "15.0.14",
+      "minimatch": "11.0.33"
     }
   }
 }
