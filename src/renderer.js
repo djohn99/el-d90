@@ -61,7 +61,14 @@ function health(r) {
     const reason = [...(s.initContainerStatuses || []), ...cs].map(c => c.state?.waiting?.reason || (c.state?.terminated?.exitCode ? c.state.terminated.reason : null)).find(Boolean);
     if (s.phase === 'Succeeded') return { label: 'Completed', tone: 'gray', ready: true };
     if (reason && !['ContainerCreating', 'PodInitializing'].includes(reason)) return { label: reason, tone: 'red', ready: false };
-    if (s.phase === 'Running' && cs.length && cs.every(c => c.ready)) return { label: 'Running', tone: 'green', ready: true };
+    // The compact container count is independent of Kubernetes Pod readiness:
+    // readiness gates and restartable init sidecars can keep a Running Pod unready.
+    if (s.phase === 'Running') {
+      const podReady = s.conditions?.find(c => c.type === 'Ready');
+      if (podReady?.status === 'True') return { label: 'Running', tone: 'green', ready: true };
+      if (podReady?.status === 'False') return { label: podReady.reason ? `Not ready · ${podReady.reason}` : 'Not ready', tone: 'yellow', ready: false };
+      return { label: 'Readiness unknown', tone: 'yellow', ready: false };
+    }
     return { label: reason || s.phase || 'Unknown', tone: s.phase === 'Failed' ? 'red' : 'yellow', ready: false };
   }
   if (r.kind === 'Node') return { label: s.conditions?.find(c => c.type === 'Ready')?.status === 'True' ? 'Ready' : 'Not ready', tone: s.conditions?.find(c => c.type === 'Ready')?.status === 'True' ? 'green' : 'red' };
