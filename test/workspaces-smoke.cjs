@@ -19,7 +19,7 @@ function fixtureMain() {
   const args = process.argv.slice(2), context = args.includes('--context') ? args[args.indexOf('--context') + 1] : '';
   const namespace = args.includes('--namespace') ? args[args.indexOf('--namespace') + 1] : 'team';
   fs.appendFileSync(process.env.EL_D90_TEST_RECORD, JSON.stringify({ args, context, pid: process.pid }) + '\n');
-  const pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name: context === 'fixture-b' ? 'pod-b' : 'pod-a', namespace, uid: context + '-pod', creationTimestamp: new Date().toISOString() }, spec: { containers: [{ name: 'web', image: 'fixture:1' }] }, status: { phase: 'Running', containerStatuses: [{ name: 'web', ready: true, restartCount: 0 }] } };
+  const pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name: context === 'fixture-b' ? 'pod-b' : 'pod-a', namespace, uid: context + '-pod', creationTimestamp: new Date().toISOString() }, spec: { containers: [{ name: 'web', image: 'fixture:1' }] }, status: { phase: 'Running', conditions: [{type: 'Ready', status: 'True'}], containerStatuses: [{ name: 'web', ready: true, restartCount: 0 }] } };
   if (args[0] === 'config') console.log(JSON.stringify({ 'current-context': 'fixture-a', contexts: ['fixture-a', 'fixture-b'].map(name => ({ name, context: { cluster: name, namespace: 'team' } })) }));
   else if (args[0] === 'api-resources') console.log('pods po v1 true Pod [get,list,watch]\ndeployments deploy apps/v1 true Deployment [get,list,watch]');
   else if (args[0] === 'logs') { console.log('LOG_CONNECTED ' + context); setInterval(() => console.log('log ' + context), 100); }

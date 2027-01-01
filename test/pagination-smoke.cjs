@@ -93,7 +93,7 @@ for (const count of [4, 52]) {
       const pod = (index, phase) => ({
         kind: 'Pod', metadata: {name: 'status-'+index, namespace: index%2 ? 'a' : 'b',
           creationTimestamp: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString()},
-        status: {phase}
+        status: {phase, conditions: [{type: 'Ready', status: phase === 'Running' ? 'True' : 'False'}]}
       });
       try {
         const pods = Array.from({length: count}, (_, index) => pod(index, 'Running'));
