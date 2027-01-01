@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.45] - 2027-01-01
+
+- Pods and Overview now use the Kubernetes Pod Ready condition to assess running Pods. A Pod can show `1/1` containers ready while a readiness gate or sidecar still prevents it from serving traffic.
+- Pods show **Not ready** with the reason when available, or **Readiness unknown** when Kubernetes has no definitive result. Compact container counts, failure messages and completed Job statuses stay visible.
+
 ## [0.5.44] - 2026-12-26
 
 - Pods and Overview now show compact container counts such as `1/2` next to the colored indicators. The first number shows how many containers are ready. Tooltips and screen reader descriptions remain available.
