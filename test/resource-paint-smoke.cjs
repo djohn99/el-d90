@@ -10,7 +10,19 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
   ipcMain.removeHandler('kube:list');ipcMain.handle('kube:list',(_event,input)=>{
    const suffix=input.context==='fixture-b'?'b':'a',namespace='team',metadata=name=>({name:name+'-'+suffix,namespace,uid:name+'-'+suffix+'-uid',creationTimestamp:'2026-10-31T00:00:00Z'});
    if(input.resource==='namespaces')return{items:[{kind:'Namespace',metadata:{name:'team'}}]};
-   if(input.resource==='pods')return{items:[{apiVersion:'v1',kind:'Pod',metadata:metadata('pod'),spec:{containers:[{name:'web',image:'fixture:1'}]},status:{phase:'Running',containerStatuses:[{name:'web',ready:true}]}}]};
+   if(input.resource==='pods'){
+    const pod=(name,conditions,extra={})=>({apiVersion:'v1',kind:'Pod',metadata:metadata(name),spec:{containers:[{name:'web',image:'fixture:1'}],...extra.spec},status:{phase:'Running',conditions,containerStatuses:[{name:'web',ready:true,state:{running:{}}}],...extra.status}});
+    const healthy=pod('pod',[{type:'Ready',status:'True'}]);
+    if(!global.paintProbe.readinessCases)return{items:[healthy]};
+    const gate=pod('pod-gate',[{type:'Ready',status:'False',reason:'ReadinessGatesNotReady'}],{spec:{readinessGates:[{conditionType:'fixture.example/approved'}]}});
+    if(global.paintProbe.readinessCases==='gate')return{items:[gate]};
+    return{items:[healthy,gate,
+     pod('pod-sidecar',[{type:'Ready',status:'False',reason:'ContainersNotReady'}],{spec:{initContainers:[{name:'proxy',restartPolicy:'Always'}]},status:{initContainerStatuses:[{name:'proxy',ready:false,state:{running:{}}}]}}),
+     pod('pod-unknown',[{type:'Ready',status:'Unknown'}]),
+     pod('pod-missing',undefined),
+     pod('pod-completed',[{type:'Ready',status:'False',reason:'PodCompleted'}],{status:{phase:'Succeeded',containerStatuses:[{name:'web',ready:false,state:{terminated:{exitCode:0,reason:'Completed'}}}]}})
+    ]};
+   }
    if(input.resource==='nodes')return{items:[{apiVersion:'v1',kind:'Node',metadata:{...metadata('node'),namespace:undefined},status:{allocatable:{'ephemeral-storage':'80Gi',cpu:'2',memory:'4Gi',pods:'50'},capacity:{'ephemeral-storage':'100Gi',cpu:'2',memory:'4Gi'},conditions:[{type:'Ready',status:'True'}]}}]};
    if(input.resource==='deployments')return{items:[{apiVersion:'apps/v1',kind:'Deployment',metadata:metadata('deployment'),spec:{replicas:1,selector:{matchLabels:{app:'fixture'}}},status:{readyReplicas:1}}]};
    if(input.resource==='configmaps')return{items:[{apiVersion:'v1',kind:'ConfigMap',metadata:metadata('config'),data:{setting:'synthetic'}}]};
@@ -84,5 +96,29 @@ const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(
    assert.ok(await cell.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1), key + ' is clipped');
  }
 
- assert.deepEqual(errors,[]);console.log('PASS: Pods/Nodes/Deployments/Overview rows and navigation complete before unresolved optional metrics; late generation/context results cannot replace newer data or warnings');
+ // Verify the actual Pods and Overview routes with conditions that differ from
+ // the app-container count. Native sidecars retain their independent indicator.
+ await app.evaluate(()=>{global.paintProbe.readinessCases='all';});
+ await nav('pods','fixture-b');
+ const checkReadinessRows=async target=>{
+  const get=name=>page.locator(target+' [aria-label="Open '+name+'-b"]');
+  for(const [name,label,tone,count] of [['pod','Running','green','1/1'],['pod-gate','Not ready · ReadinessGatesNotReady','yellow','1/1'],['pod-sidecar','Not ready · ContainersNotReady','yellow','1/1'],['pod-unknown','Readiness unknown','yellow','1/1'],['pod-missing','Readiness unknown','yellow','1/1'],['pod-completed','Completed','gray','0/1']]){
+   const row=get(name);await row.waitFor();
+   assert.equal(await row.locator('.container-summary').innerText(),count);
+   assert.equal(await row.locator('td[data-pod-column="status"] .pill').innerText(),label);
+   assert.match(await row.locator('td[data-pod-column="status"] .pill').getAttribute('class'),new RegExp('\\b'+tone+'\\b'));
+  }
+  assert.equal(await get('pod-sidecar').locator('.container-init.container-waiting').count(),1);
+ };
+ await checkReadinessRows('#resource-table');
+ await nav('overview','fixture-b');await checkReadinessRows('#overview-table');
+ assert.equal(await page.locator('#health-percent').innerText(),'33%');
+ assert.match(await page.locator('#health-caption').innerText(),/^2 of 6 pods ready or completed/);
+ assert.notEqual(await page.locator('#health-badge').innerText(),'Healthy');
+ await app.evaluate(()=>{global.paintProbe.readinessCases='gate';});
+ await nav('configmaps','fixture-b');await nav('overview','fixture-b');
+ assert.equal(await page.locator('#health-percent').innerText(),'0%');
+ assert.match(await page.locator('#health-caption').innerText(),/^0 of 1 pods ready or completed/);
+ assert.notEqual(await page.locator('#health-badge').innerText(),'Healthy');
+ assert.deepEqual(errors,[]);console.log('PASS: Pods/Nodes/Deployments/Overview rows and navigation complete before unresolved optional metrics; late generation/context results cannot replace newer data or warnings; Pod Ready conditions govern status and Overview independently of compact container counts');
 }finally{await app?.close();fs.rmSync(temp,{recursive:true,force:true});}})().catch(error=>{console.error(error);process.exitCode=1});

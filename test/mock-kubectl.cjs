@@ -11,7 +11,7 @@ if (args[0] === 'get' && ((fail === 'pods' && args[1] === 'pods') || (fail === '
 if (args[0] === 'api-resources' && fail === 'discovery') { console.log('widgets wd example.test/v1 true Widget [get,list,watch]'); console.error('One API group is unavailable'); process.exit(1); }
 if (fail === 'denied-namespace' && args[args.indexOf('--namespace')+1] === 'blocked') {console.error('Forbidden: namespace blocked');process.exit(1);}
 const namespace = args.includes('--namespace') ? args[args.indexOf('--namespace') + 1] : 'team';
-const pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'fixture-pod', namespace, uid: 'test-only', creationTimestamp: new Date().toISOString(), labels: { app: 'fixture' } }, spec: { containers: [{ name: 'web', image: 'fixture:1' }], nodeName: 'fixture-node' }, status: { phase: 'Running', containerStatuses: [{ name: 'web', ready: true, restartCount: 0,state:{running:{startedAt:new Date().toISOString()}} }] } };
+const pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'fixture-pod', namespace, uid: 'test-only', creationTimestamp: new Date().toISOString(), labels: { app: 'fixture' } }, spec: { containers: [{ name: 'web', image: 'fixture:1' }], nodeName: 'fixture-node' }, status: { phase: 'Running', conditions: [{type: 'Ready', status: 'True'}], containerStatuses: [{ name: 'web', ready: true, restartCount: 0,state:{running:{startedAt:new Date().toISOString()}} }] } };
 if (process.env.EL_D90_TEST_MULTI_CONTAINER === '1') {
   pod.spec.initContainers = [{ name: 'setup', image: 'fixture:1' }];
   pod.spec.ephemeralContainers = [{ name: 'debugger', image: 'fixture:1' }];
